@@ -424,7 +424,12 @@ public:
   {
     return false;
   }
-  bool getTolerances(geometry_msgs::msg::Pose& pose_tolerance, geometry_msgs::msg::Twist&) override
+  bool isGoalXYReached(const geometry_msgs::msg::Pose&, const geometry_msgs::msg::Pose&,
+                       const geometry_msgs::msg::Twist&, const nav_msgs::msg::Path&) override
+  {
+    return false;
+  }
+  bool getTolerances(geometry_msgs::msg::Pose& pose_tolerance, geometry_msgs::msg::Twist&, double&) override
   {
     pose_tolerance.position.x = pose_tolerance.position.y = 0.16;
     return true;
