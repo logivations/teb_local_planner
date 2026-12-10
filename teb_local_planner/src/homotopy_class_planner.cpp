@@ -144,6 +144,12 @@ bool HomotopyClassPlanner::getVelocityCommand(double& vx, double& vy, double& om
   return best_teb->getVelocityCommand(vx, vy, omega, look_ahead_poses);
 }
 
+bool HomotopyClassPlanner::getPlannedVelocityAt(double t, double& vx, double& omega) const
+{
+  TebOptimalPlannerConstPtr best_teb = bestTeb();
+  return best_teb && best_teb->getPlannedVelocityAt(t, vx, omega);
+}
+
 
 
 

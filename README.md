@@ -45,6 +45,8 @@ while driving 4x larger command steps).
 |---|---|---|
 | `control_latency_s` | 0.0 | dead time [s] from a command to the drive's reaction (with `control_lag_s` 0: to the measured motion); 0 disables the compensation |
 | `control_lag_s` | 0.0 | time constant [s] of the drive's first-order speed response after the dead time; 0 = pure dead time |
+| `control_accel_lag_s` | 0.0 | time constant [s] of the first-order speed response while the drive speeds up in the same direction; 0 = `control_lag_s` |
+| `control_accel_feedforward_s` | 0.0 | acceleration feed-forward: while the plan accelerates, command the speed planned this far [s] ahead; 0 = off (see below) |
 | `control_latency_executed_cmd_topic` | "" | TwistStamped topic of the commands the drive executes; empty = TEB's own commands. Read at startup |
 | `control_latency_min_speed` | 0.05 | no prediction while the measured speed and the newest command are below this [m/s] |
 | `steering_latency_s` | 0.0 | car-like steering model: dead time [s] from a command to the wheel angle |
@@ -62,6 +64,32 @@ not follow the commands (collision monitor stop, speed limits downstream of TEB,
 `control_latency_max_velocity_error`, at standstill (`control_latency_min_speed`), and, with a
 wheelbase, when the commands or the measured motion of the window change between forward and reverse
 at a wheel angle beyond 45 deg (the wheel turns to the other side before the drive moves).
+
+Drives that accelerate much slower than they brake (the tricycle's F2-A speed loop: ~1.2 s time
+constant while speeding up, kauf-amr3 2026-12-10) get `control_accel_lag_s`: the model speed follows
+the commands with it whenever the command is further from zero than the model speed in the same
+direction, and with `control_lag_s` otherwise. A measured speed that is still at the command of
+`control_latency_s + control_accel_lag_s` ago then also counts as following.
+
+### Acceleration feed-forward
+
+TEB commands the speed of the first plan segment, the speed the robot should have now. A drive that
+follows speed steps with a slow first-order lag while it accelerates reaches only a fraction of the
+planned acceleration (kauf-amr3: 0.18-0.19 m/s^2 against `acc_lim_x` 0.4). Raising `acc_lim_x` would
+make TEB plan accelerations and braking the robot cannot do. With `control_accel_feedforward_s > 0`
+the forward command leads instead: when the plan keeps accelerating (its speed does not drop within
+the next `control_accel_feedforward_s`) and the planned speed `control_accel_feedforward_s` after the
+plan start is above the command, the command is raised to that planned speed. Where the plan levels
+off within the look-ahead this is the plateau, which a first-order drive approaches without overshoot;
+where the plan slows down the command stays as planned. The raised speed is capped by `max_vel_x`
+(as reduced this cycle), `max_vel_theta` and, with `field_speed_limit.enabled`, the drive-wheel speed
+cap at the command's steering angle, and is never below the original command. The turn rate is scaled
+with the speed, so the steering angle stays the same. Only forward commands of at least 0.05 m/s are
+raised.
+
+Set `control_accel_lag_s` together with it (with `control_latency_s > 0`): otherwise the predictor
+expects the drive to reach the leading commands within `control_lag_s`, TEB plans from an inflated
+start speed and leads even further.
 
 ## Field speed limit (Logivations)
 

@@ -364,6 +364,17 @@ protected:
   void rememberOwnCommand(double t, double v, double omega);
 
   /**
+   * @brief Acceleration feed-forward (control_accel_feedforward_s, see accel_feedforward::apply): while
+   * the plan accelerates, raise the forward command to the planned speed control_accel_feedforward_s
+   * after the plan start, keeping the steering angle. Call with the config lock held.
+   * @param vx [in,out] forward speed command
+   * @param omega [in,out] turn rate command, scaled with vx
+   * @param max_vel_x forward speed cap of this cycle (as passed to saturateVelocity)
+   * @param max_vel_theta turn rate cap of this cycle
+   */
+  void applyAccelFeedforward(double& vx, double& omega, double max_vel_x, double max_vel_theta) const;
+
+  /**
    * @brief Callback of control_latency_executed_cmd_topic: the command the drive receives.
    */
   void executedCmdCB(const geometry_msgs::msg::TwistStamped::ConstSharedPtr msg);

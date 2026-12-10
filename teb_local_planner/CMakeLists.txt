@@ -158,6 +158,8 @@ if(BUILD_TESTING)
   ament_target_dependencies(control_latency_test ${ament_dependencies})
   # header-only ladder math of the field speed limit (field_speed_limit.h), no ROS / g2o needed
   ament_add_gtest(field_speed_limit_test test/field_speed_limit_test.cpp)
+  # header-only acceleration feed-forward decision (accel_feedforward.h), no ROS / g2o needed
+  ament_add_gtest(accel_feedforward_test test/accel_feedforward_test.cpp)
   #ament_add_gtest(homotopy_class_planner_test
   #    test/homotopy_class_planner_test.cpp
   #)

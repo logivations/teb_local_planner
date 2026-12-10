@@ -22,6 +22,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/buffer.h>
 
+#include "teb_local_planner/accel_feedforward.h"
 #include "teb_local_planner/control_latency_predictor.h"
 #include "teb_local_planner/optimal_planner.h"
 #include "teb_local_planner/robot_footprint_model.h"
@@ -618,6 +619,228 @@ TEST(ControlLatencyPredictor, steeringModelFollowsTheWheelNotTheCommand)
   EXPECT_LT(start.omega, 0.5 * omega_turn);
   EXPECT_GT(start.theta, 0.0);
   EXPECT_LT(start.theta, 0.02);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slow acceleration of the traction drive (kauf-amr3 2026-12-10, Curtis F2-A speed loop): after the dead
+// time the speed follows a command step with a ~1.2 s first-order lag while it speeds up, but brakes with
+// the fast lag the braking fit on amr47 gave (kLag).
+
+constexpr double kAccelLag = 1.2;  // s
+
+// Speed of the first-order model after `duration` towards a constant command.
+double firstOrder(double v0, double v_cmd, double duration, double lag)
+{
+  return v_cmd + (v0 - v_cmd) * std::exp(-duration / lag);
+}
+
+// The predictor has to know the drive speeds up slowly, else with leading (feed-forward) commands it
+// expects the robot to reach them within control_lag_s and TEB plans from an inflated start speed.
+// Speeding up follows accel_lag, braking still lag; without accel_lag speeding up follows lag as before.
+TEST(ControlLatencyPredictor, accelLagFollowsTheSlowSpeedUpAndTheFastBraking)
+{
+  ControlLatencyPredictor::Params params;
+  params.latency = kDeadTime;
+  params.lag = kLag;
+  params.accel_lag = kAccelLag;
+  auto predictSpeed = [](const ControlLatencyPredictor::Params& p, double v_cmd, double v_measured) {
+    ControlLatencyPredictor predictor;
+    predictor.setParams(p);
+    for (int k = 0; k <= 40; ++k)
+      predictor.addCommand(k * kControlPeriod, v_cmd, 0.0);
+    ControlLatencyPredictor::State measured;
+    measured.v = v_measured;
+    ControlLatencyPredictor::State start;
+    EXPECT_TRUE(predictor.predict(2.0, measured, start)) << predictor.skipReason();
+    return start.v;
+  };
+
+  EXPECT_NEAR(predictSpeed(params, 0.7, 0.45), firstOrder(0.45, 0.7, kDeadTime, kAccelLag), 1e-9);
+  EXPECT_NEAR(predictSpeed(params, 0.3, 0.5), firstOrder(0.5, 0.3, kDeadTime, kLag), 1e-9);
+  // reverse: speeding up backwards is also the slow direction
+  EXPECT_NEAR(predictSpeed(params, -0.5, -0.3), firstOrder(-0.3, -0.5, kDeadTime, kAccelLag), 1e-9);
+
+  ControlLatencyPredictor::Params without = params;
+  without.accel_lag = 0.0;
+  EXPECT_NEAR(predictSpeed(without, 0.7, 0.45), firstOrder(0.45, 0.7, kDeadTime, kLag), 1e-9);
+}
+
+// While the drive accelerates slowly towards a leading command, the measured speed is far below the
+// command of one latency + lag ago. That is expected and must not drop the prediction ("drive does not
+// follow") when accel_lag describes it; a drive that does not follow at all (collision monitor stop)
+// still drops it.
+TEST(ControlLatencyPredictor, leadWithinTheAccelLagCountsAsFollowing)
+{
+  ControlLatencyPredictor::Params params;
+  params.latency = kDeadTime;
+  params.lag = kLag;
+  params.accel_lag = kAccelLag;
+  params.max_velocity_error = 0.3;
+
+  // 0.3 m/s, at t = 2 s a step to 0.9 m/s; at t = 3 s the slow drive is at ~0.58 m/s
+  auto stepHistory = [](ControlLatencyPredictor& predictor) {
+    for (int k = 0; k <= 60; ++k)
+      predictor.addCommand(k * kControlPeriod, k * kControlPeriod < 2.0 - 1e-9 ? 0.3 : 0.9, 0.0);
+  };
+  ControlLatencyPredictor::State measured;
+  measured.v = firstOrder(0.3, 0.9, 3.0 - 2.0 - kDeadTime, kAccelLag);
+  ASSERT_GT(0.9 - measured.v, params.max_velocity_error);
+  ControlLatencyPredictor::State start;
+
+  ControlLatencyPredictor with_accel_lag;
+  with_accel_lag.setParams(params);
+  stepHistory(with_accel_lag);
+  EXPECT_TRUE(with_accel_lag.predict(3.0, measured, start)) << with_accel_lag.skipReason();
+  EXPECT_NEAR(start.v, firstOrder(measured.v, 0.9, kDeadTime, kAccelLag), 1e-9);
+
+  ControlLatencyPredictor::Params without = params;
+  without.accel_lag = 0.0;
+  ControlLatencyPredictor only_lag;
+  only_lag.setParams(without);
+  stepHistory(only_lag);
+  EXPECT_FALSE(only_lag.predict(3.0, measured, start));
+  EXPECT_STREQ(only_lag.skipReason(), "drive does not follow");
+
+  // collision monitor holds the robot although 0.5 m/s was commanded for 2 s
+  ControlLatencyPredictor held;
+  held.setParams(params);
+  for (int k = 0; k <= 40; ++k)
+    held.addCommand(k * kControlPeriod, 0.5, 0.0);
+  EXPECT_FALSE(held.predict(2.0, ControlLatencyPredictor::State{}, start));
+  EXPECT_STREQ(held.skipReason(), "drive does not follow");
+}
+
+struct ForwardStartResult
+{
+  double drive_accel = 0.0;  // m/s^2, mean acceleration of the robot from kLowSpeed to kHighSpeed
+  double planned_accel = 0.0;  // m/s^2, mean acceleration the plans ask for meanwhile (first second of each plan)
+  double max_speed = 0.0;  // m/s
+  double overshoot = 0.0;  // m past the goal
+  double final_error = 0.0;  // m to the goal at the end
+  double final_speed = 0.0;  // m/s at the end
+};
+
+constexpr double kLowSpeed = 0.2;  // m/s
+constexpr double kHighSpeed = 0.6;  // m/s, well below max_vel_x: the plans still accelerate
+
+// Robot standing at the origin, goal 6 m straight ahead, the slowly accelerating drive. TEB with the
+// latency compensation as configured on the robots (dead time + braking lag); with feed-forward the
+// predictor knows the acceleration lag and the command leads by the planned speed
+// control_accel_feedforward_s ahead (sampled from the plan as TebLocalPlannerROS does).
+ForwardStartResult forwardStart(const nav2::LifecycleNode::SharedPtr& node, double feedforward)
+{
+  teb_local_planner::TebConfig cfg;
+  configureGeneralFollowPath(cfg);
+  teb_local_planner::ObstContainer obstacles;
+  teb_local_planner::ViaPointContainer via_points;
+  teb_local_planner::TebOptimalPlanner planner(node, cfg, &obstacles, nullptr, &via_points);
+
+  ControlLatencyPredictor predictor;
+  ControlLatencyPredictor::Params params;
+  params.latency = kDeadTime;
+  params.lag = kLag;
+  params.accel_lag = feedforward > 0.0 ? kAccelLag : 0.0;
+  params.min_speed = 0.05;
+  predictor.setParams(params);
+
+  const teb_local_planner::PoseSE2 goal(6.0, 0.0, 0.0);
+  ControlLatencyPredictor::State robot;
+  std::deque<std::pair<double, double>> in_flight{{-kDeadTime, 0.0}};
+
+  ForwardStartResult result;
+  double t_low = -1.0, t_high = -1.0, planned_accel_sum = 0.0;
+  int planned_accel_count = 0;
+  const int plant_steps_per_cycle = static_cast<int>(std::lround(kControlPeriod / kPlantStep));
+  for (int cycle = 0; cycle * kControlPeriod < 16.0; ++cycle)
+  {
+    const double t = cycle * kControlPeriod;
+    ControlLatencyPredictor::State start;
+    predictor.predict(t, robot, start);
+    geometry_msgs::msg::Twist start_vel;
+    start_vel.linear.x = start.v;
+    start_vel.angular.z = start.omega;
+    double vx = 0.0, vy = 0.0, omega = 0.0;
+    if (planner.plan(teb_local_planner::PoseSE2(start.x, start.y, start.theta), goal, &start_vel, false))
+      planner.getVelocityCommand(vx, vy, omega, cfg.trajectory.control_look_ahead_poses);
+    else
+      planner.clearPlanner();
+    vx = std::clamp(vx, -cfg.robot.max_vel_x_backwards, cfg.robot.max_vel_x);
+    double v_plan_0, v_plan_1, w_plan;
+    if (t_low >= 0.0 && t_high < 0.0 && planner.getPlannedVelocityAt(0.0, v_plan_0, w_plan) &&
+        planner.getPlannedVelocityAt(1.0, v_plan_1, w_plan))
+    {
+      planned_accel_sum += v_plan_1 - v_plan_0;
+      ++planned_accel_count;
+    }
+    if (feedforward > 0.0)
+    {
+      std::vector<teb_local_planner::accel_feedforward::PlannedSpeed> plan;
+      auto at = [&planner](double tp, double& v, double& w) { return planner.getPlannedVelocityAt(tp, v, w); };
+      teb_local_planner::accel_feedforward::Limits limits;
+      limits.vmax = cfg.robot.max_vel_x;
+      limits.max_omega = cfg.robot.max_vel_theta;
+      if (teb_local_planner::accel_feedforward::samplePlan(at, feedforward, plan))
+        teb_local_planner::accel_feedforward::apply(vx, omega, plan, limits);
+    }
+    predictor.addCommand(t, vx, omega);
+    in_flight.emplace_back(t, vx);
+
+    for (int i = 0; i < plant_steps_per_cycle; ++i)
+    {
+      const double ts = t + i * kPlantStep;
+      while (in_flight.size() > 1 && in_flight[1].first + kDeadTime <= ts)
+        in_flight.pop_front();
+      const double v_cmd = in_flight.front().second;
+      const bool speeds_up = std::fabs(v_cmd) > std::fabs(robot.v) && v_cmd * robot.v >= 0.0;
+      const double max_dv = kPlantMaxAccel * kPlantStep;
+      robot.v += std::clamp((v_cmd - robot.v) * kPlantStep / (speeds_up ? kAccelLag : kLag), -max_dv, max_dv);
+      robot.x += robot.v * kPlantStep;
+      result.max_speed = std::max(result.max_speed, robot.v);
+      if (t_low < 0.0 && robot.v >= kLowSpeed)
+        t_low = ts;
+      if (t_high < 0.0 && robot.v >= kHighSpeed)
+        t_high = ts;
+      result.overshoot = std::max(result.overshoot, robot.x - goal.x());
+    }
+  }
+  result.final_error = std::fabs(robot.x - goal.x());
+  result.final_speed = robot.v;
+  if (t_low >= 0.0 && t_high > t_low)
+    result.drive_accel = (kHighSpeed - kLowSpeed) / (t_high - t_low);
+  if (planned_accel_count > 0)
+    result.planned_accel = planned_accel_sum / planned_accel_count;
+  return result;
+}
+
+// kauf-amr3 2026-12-10: TEB plans acc_lim_x 0.4 m/s^2 but the drive made only ~0.2 m/s^2. With the
+// feed-forward (and the predictor knowing the acceleration lag) the slow drive accelerates clearly harder,
+// the leading commands do not run away (start speed inflated by the prediction -> more lead) above
+// max_vel_x, and the robot still stops at the goal.
+// Note: in this simulation TEB's first plan segment already leads the plan's start speed by ~0.25 m/s,
+// so without feed-forward the drive makes about the planned acceleration, and with feed-forward 1.2 s it
+// makes about twice the planned one (logged below).
+TEST_F(ControlLatencyTest, accelFeedforwardAcceleratesTheSlowDriveWithoutRunaway)
+{
+  const ForwardStartResult plain = forwardStart(node_, 0.0);
+  const ForwardStartResult fed = forwardStart(node_, kAccelLag);
+  RCLCPP_INFO(node_->get_logger(),
+              "plain: drive %.2f m/s^2 (planned %.2f), max %.3f m/s, overshoot %.3f m, final error %.3f m, final "
+              "speed %.3f | feed-forward: drive %.2f m/s^2 (planned %.2f), max %.3f m/s, overshoot %.3f m, final "
+              "error %.3f m, final speed %.3f",
+              plain.drive_accel, plain.planned_accel, plain.max_speed, plain.overshoot, plain.final_error,
+              plain.final_speed, fed.drive_accel, fed.planned_accel, fed.max_speed, fed.overshoot, fed.final_error,
+              fed.final_speed);
+
+  ASSERT_GT(plain.planned_accel, 0.0);
+  ASSERT_GT(fed.planned_accel, 0.0);
+  ASSERT_GT(plain.drive_accel, 0.0);
+  // the lead makes the slow drive accelerate clearly harder than without it
+  EXPECT_GT(fed.drive_accel, 1.3 * plain.drive_accel);
+  // no runaway: the lead never drives the robot above the speed limit, and it still stops at the goal
+  EXPECT_LT(fed.max_speed, 1.3 + 0.01);
+  EXPECT_LT(fed.overshoot, 0.05);
+  EXPECT_LT(fed.final_error, 0.05);
+  EXPECT_LT(std::fabs(fed.final_speed), 0.03);
 }
 
 }  // namespace

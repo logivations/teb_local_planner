@@ -91,6 +91,8 @@ void TebConfig::declareParameters(const nav2::LifecycleNode::SharedPtr nh, const
   declare_parameter_if_not_declared(nh, name + "." + "control_latency_max_velocity_error", rclcpp::ParameterValue(robot.control_latency_max_velocity_error));
   declare_parameter_if_not_declared(nh, name + "." + "control_latency_min_speed", rclcpp::ParameterValue(robot.control_latency_min_speed));
   declare_parameter_if_not_declared(nh, name + "." + "control_lag_s", rclcpp::ParameterValue(robot.control_lag_s));
+  declare_parameter_if_not_declared(nh, name + "." + "control_accel_lag_s", rclcpp::ParameterValue(robot.control_accel_lag_s));
+  declare_parameter_if_not_declared(nh, name + "." + "control_accel_feedforward_s", rclcpp::ParameterValue(robot.control_accel_feedforward_s));
   declare_parameter_if_not_declared(nh, name + "." + "control_latency_executed_cmd_topic", rclcpp::ParameterValue(robot.control_latency_executed_cmd_topic));
 
   // GoalTolerance
@@ -242,6 +244,8 @@ void TebConfig::loadRosParamFromNodeHandle(const nav2::LifecycleNode::SharedPtr 
   nh->get_parameter_or(name + "." + "control_latency_max_velocity_error", robot.control_latency_max_velocity_error, robot.control_latency_max_velocity_error);
   nh->get_parameter_or(name + "." + "control_latency_min_speed", robot.control_latency_min_speed, robot.control_latency_min_speed);
   nh->get_parameter_or(name + "." + "control_lag_s", robot.control_lag_s, robot.control_lag_s);
+  nh->get_parameter_or(name + "." + "control_accel_lag_s", robot.control_accel_lag_s, robot.control_accel_lag_s);
+  nh->get_parameter_or(name + "." + "control_accel_feedforward_s", robot.control_accel_feedforward_s, robot.control_accel_feedforward_s);
   nh->get_parameter_or(name + "." + "control_latency_executed_cmd_topic", robot.control_latency_executed_cmd_topic, robot.control_latency_executed_cmd_topic);
   
   // GoalTolerance
@@ -550,6 +554,10 @@ rcl_interfaces::msg::SetParametersResult
         robot.control_latency_min_speed = parameter.as_double();
       } else if (name == node_name + ".control_lag_s") {
         robot.control_lag_s = parameter.as_double();
+      } else if (name == node_name + ".control_accel_lag_s") {
+        robot.control_accel_lag_s = parameter.as_double();
+      } else if (name == node_name + ".control_accel_feedforward_s") {
+        robot.control_accel_feedforward_s = parameter.as_double();
       }
       // GoalTolerance
       // Obstacles
@@ -929,6 +937,9 @@ void TebConfig::checkParameters() const
   
   if ((robot.steering_latency_s > 0 || robot.steering_rate_limit > 0) && (robot.control_latency_s <= 0 || robot.wheelbase <= 0))
     RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: steering_latency_s / steering_rate_limit need control_latency_s > 0 and wheelbase > 0, the steering model is off.");
+
+  if (robot.control_accel_feedforward_s > 0 && robot.control_latency_s > 0 && robot.control_accel_lag_s <= 0)
+    RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: control_accel_feedforward_s is set without control_accel_lag_s: the latency predictor expects the drive to reach the leading commands within control_lag_s and TEB plans from an inflated start speed.");
 
   if (field_speed_limit.enabled)
   {

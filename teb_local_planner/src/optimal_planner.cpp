@@ -1207,6 +1207,24 @@ bool TebOptimalPlanner::getVelocityCommand(double& vx, double& vy, double& omega
   return true;
 }
 
+bool TebOptimalPlanner::getPlannedVelocityAt(double t, double& vx, double& omega) const
+{
+  const int n = teb_.sizePoses();
+  if (n < 2 || !(t >= 0.0))
+    return false;
+  // segment i spans [t_i, t_i + TimeDiff(i)); beyond the end the last segment
+  int i = 0;
+  double t_end = teb_.TimeDiff(0);
+  while (i < n - 2 && t >= t_end)
+  {
+    ++i;
+    t_end += teb_.TimeDiff(i);
+  }
+  double vy;
+  extractVelocity(teb_.Pose(i), teb_.Pose(i + 1), teb_.TimeDiff(i), vx, vy, omega);
+  return true;
+}
+
 void TebOptimalPlanner::getVelocityProfile(std::vector<geometry_msgs::msg::Twist>& velocity_profile) const
 {
   int n = teb_.sizePoses();

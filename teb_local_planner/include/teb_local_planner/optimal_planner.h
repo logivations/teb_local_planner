@@ -218,6 +218,12 @@ public:
    * @return \c true if command is valid, \c false otherwise
    */
   virtual bool getVelocityCommand(double& vx, double& vy, double& omega, int look_ahead_poses) const;
+
+  /**
+   * @brief Planned velocity at time t after the plan start (segment containing t, last segment beyond the end).
+   * @see PlannerInterface::getPlannedVelocityAt
+   */
+  virtual bool getPlannedVelocityAt(double t, double& vx, double& omega) const;
   
   
   /**
