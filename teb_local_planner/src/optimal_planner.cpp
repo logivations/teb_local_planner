@@ -46,6 +46,7 @@
 #include <map>
 // g2o custom edges and vertices for the TEB planner
 #include <teb_local_planner/g2o_types/edge_velocity.h>
+#include <teb_local_planner/g2o_types/edge_field_speed_limit.h>
 #include <teb_local_planner/g2o_types/edge_velocity_obstacle_ratio.h>
 #include <teb_local_planner/g2o_types/edge_acceleration.h>
 #include <teb_local_planner/g2o_types/edge_kinematics.h>
@@ -145,6 +146,7 @@ void TebOptimalPlanner::registerG2OTypes()
   factory->registerType("EDGE_SHORTEST_PATH", std::make_shared<g2o::HyperGraphElementCreator<EdgeShortestPath>>());
   factory->registerType("EDGE_VELOCITY", std::make_shared<g2o::HyperGraphElementCreator<EdgeVelocity>>());
   factory->registerType("EDGE_VELOCITY_HOLONOMIC", std::make_shared<g2o::HyperGraphElementCreator<EdgeVelocityHolonomic>>());
+  factory->registerType("EDGE_FIELD_SPEED_LIMIT", std::make_shared<g2o::HyperGraphElementCreator<EdgeFieldSpeedLimit>>());
   factory->registerType("EDGE_ACCELERATION", std::make_shared<g2o::HyperGraphElementCreator<EdgeAcceleration>>());
   factory->registerType("EDGE_ACCELERATION_START", std::make_shared<g2o::HyperGraphElementCreator<EdgeAccelerationStart>>());
   factory->registerType("EDGE_ACCELERATION_GOAL", std::make_shared<g2o::HyperGraphElementCreator<EdgeAccelerationGoal>>());
@@ -352,6 +354,8 @@ bool TebOptimalPlanner::buildGraph(double weight_multiplier)
   AddEdgesViaPoints();
   
   AddEdgesVelocity();
+
+  AddEdgesFieldSpeedLimit();
   
   AddEdgesAcceleration();
 
@@ -772,6 +776,31 @@ void TebOptimalPlanner::AddEdgesVelocity()
       optimizer_->addEdge(velocity_edge);
     } 
     
+  }
+}
+
+void TebOptimalPlanner::AddEdgesFieldSpeedLimit()
+{
+  if (!cfg_->field_speed_limit.enabled || cfg_->optim.weight_field_speed_limit == 0)
+    return; // disabled (default) or weight equals zero: skip adding edges!
+
+  // car-like robot (steered drive wheel at wheelbase), non-holonomic only; TebConfig::checkParameters() reports why it is off
+  if (cfg_->robot.wheelbase == 0 || cfg_->robot.max_vel_y != 0 || !field_speed_limit::validate(cfg_->field_speed_limit))
+    return;
+
+  Eigen::Matrix<double,1,1> information;
+  information.fill(cfg_->optim.weight_field_speed_limit);
+
+  int n = teb_.sizePoses();
+  for (int i=0; i < n - 1; ++i)
+  {
+    EdgeFieldSpeedLimit* field_speed_edge = new EdgeFieldSpeedLimit;
+    field_speed_edge->setVertex(0,teb_.PoseVertex(i));
+    field_speed_edge->setVertex(1,teb_.PoseVertex(i+1));
+    field_speed_edge->setVertex(2,teb_.TimeDiffVertex(i));
+    field_speed_edge->setInformation(information);
+    field_speed_edge->setTebConfig(*cfg_);
+    optimizer_->addEdge(field_speed_edge);
   }
 }
 

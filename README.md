@@ -63,6 +63,33 @@ not follow the commands (collision monitor stop, speed limits downstream of TEB,
 wheelbase, when the commands or the measured motion of the window change between forward and reverse
 at a wheel angle beyond 45 deg (the wheel turns to the other side before the drive moves).
 
+## Field speed limit (Logivations)
+
+The tricycle AMRs (one steered drive wheel at `wheelbase` from base_link) have a collision monitor
+that caps the drive-wheel speed by steering angle, because the safety lidar fields only exist up to a
+certain wheel speed per steering angle bucket (e.g. 1.5 m/s straight, 0.49 m/s beyond 34 deg). Without
+knowing this, TEB plans sharp curves at speeds that the collision monitor then cuts hard. With
+`field_speed_limit.enabled` TEB adds a soft constraint (`EdgeFieldSpeedLimit`) on the wheel speed
+`sqrt(v^2 + (wheelbase*omega)^2)` against the cap at the steering angle `atan2(wheelbase*omega, |v|)`,
+so it slows down just enough before a curve and prefers a wider curve that stays in a faster bucket.
+
+The cap the optimizer sees is continuous: flat inside each bucket, then a linear ramp of width
+`field_speed_limit.ramp` that reaches the next (slower) cap at `edge - angle_margin`, where the
+collision monitor holds the steering when the speed is too high for the next bucket. It is never above
+the real step cap. Backward motion has a single cap for all angles. The constraint is only added for
+non-holonomic robots with `wheelbase != 0` and a valid ladder; an invalid ladder is reported as an error
+and the limit stays off.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `field_speed_limit.enabled` | false | add the wheel speed constraint (off: planner unchanged) |
+| `field_speed_limit.steering_edges` | [0.1745, 0.2967, 0.5934, 1.5708] | upper \|steering angle\| edge [rad] of each bucket, strictly increasing |
+| `field_speed_limit.wheel_speeds` | [1.479, 1.182, 0.984, 0.489] | forward wheel speed cap [m/s] of each bucket, same length, non-increasing |
+| `field_speed_limit.backward_wheel_speed` | 0.489 | wheel speed cap [m/s] when driving backward, all angles |
+| `field_speed_limit.angle_margin` | 0.02 | [rad] the slower cap applies from `edge - angle_margin` |
+| `field_speed_limit.ramp` | 0.03 | [rad] width of the ramp to the slower cap (each bucket must be at least this wide) |
+| `weight_field_speed_limit` | 10.0 | optimization weight of the constraint |
+
 ## Citing the Software
 
 *Since a lot of time and effort has gone into the development, please cite at least one of the following publications if you are using the planner for your own research:*

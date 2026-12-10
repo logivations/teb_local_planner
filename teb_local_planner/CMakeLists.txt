@@ -156,6 +156,8 @@ if(BUILD_TESTING)
   find_package(fmt REQUIRED)  # used by the nav2_ros_common headers
   target_link_libraries(control_latency_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
   ament_target_dependencies(control_latency_test ${ament_dependencies})
+  # header-only ladder math of the field speed limit (field_speed_limit.h), no ROS / g2o needed
+  ament_add_gtest(field_speed_limit_test test/field_speed_limit_test.cpp)
   #ament_add_gtest(homotopy_class_planner_test
   #    test/homotopy_class_planner_test.cpp
   #)

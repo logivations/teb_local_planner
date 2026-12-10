@@ -45,6 +45,7 @@
 #include <Eigen/Core>
 #include <Eigen/StdVector>
 #include "teb_local_planner/robot_footprint_model.h"
+#include "teb_local_planner/field_speed_limit.h"
 #include <nav2_costmap_2d/footprint.hpp>
 
 // Definitions
@@ -189,10 +190,14 @@ public:
     double weight_velocity_obstacle_ratio; //!< Optimization weight for satisfying a maximum allowed velocity with respect to the distance to a static obstacle
     double weight_viapoint; //!< Optimization weight for minimizing the distance to via-points
     double weight_prefer_rotdir; //!< Optimization weight for preferring a specific turning direction (-> currently only activated if an oscillation is detected, see 'oscillation_recovery'
+    double weight_field_speed_limit; //!< Optimization weight for keeping the drive-wheel speed below the collision monitor's cap for the steering angle (see field_speed_limit, car-like robots)
 
     double weight_adapt_factor; //!< Some special weights (currently 'weight_obstacle') are repeatedly scaled by this factor in each outer TEB iteration (weight_new = weight_old*factor); Increasing weights iteratively instead of setting a huge value a-priori leads to better numerical conditions of the underlying optimization problem.
     double obstacle_cost_exponent; //!< Exponent for nonlinear obstacle cost (cost = linear_cost * obstacle_cost_exponent). Set to 1 to disable nonlinear cost (default)
   } optim; //!< Optimization related parameters
+
+  //! Drive-wheel speed cap per steering angle of the collision monitor's safety fields (car-like robots, needs wheelbase)
+  FieldSpeedLimitConfig field_speed_limit;
 
 
   struct HomotopyClasses
@@ -364,9 +369,19 @@ public:
     optim.weight_velocity_obstacle_ratio = 0;
     optim.weight_viapoint = 1;
     optim.weight_prefer_rotdir = 50;
+    optim.weight_field_speed_limit = 10;
 
     optim.weight_adapt_factor = 2.0;
     optim.obstacle_cost_exponent = 1.0;
+
+    // Field speed limit (collision monitor ladder of the tricycle AMRs, wheel speed per |steering angle|)
+
+    field_speed_limit.enabled = false;
+    field_speed_limit.steering_edges = {0.1745, 0.2967, 0.5934, 1.5708};
+    field_speed_limit.wheel_speeds = {1.479, 1.182, 0.984, 0.489};
+    field_speed_limit.backward_wheel_speed = 0.489;
+    field_speed_limit.angle_margin = 0.02;
+    field_speed_limit.ramp = 0.03;
 
     // Homotopy Class Planner
 

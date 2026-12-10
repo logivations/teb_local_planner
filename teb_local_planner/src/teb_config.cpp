@@ -139,6 +139,15 @@ void TebConfig::declareParameters(const nav2::LifecycleNode::SharedPtr nh, const
   declare_parameter_if_not_declared(nh, name + "." + "weight_adapt_factor", rclcpp::ParameterValue(optim.weight_adapt_factor));
   declare_parameter_if_not_declared(nh, name + "." + "obstacle_cost_exponent", rclcpp::ParameterValue(optim.obstacle_cost_exponent));
   declare_parameter_if_not_declared(nh, name + "." + "weight_velocity_obstacle_ratio", rclcpp::ParameterValue(optim.weight_velocity_obstacle_ratio));
+  declare_parameter_if_not_declared(nh, name + "." + "weight_field_speed_limit", rclcpp::ParameterValue(optim.weight_field_speed_limit));
+
+  // Field speed limit
+  declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.enabled", rclcpp::ParameterValue(field_speed_limit.enabled));
+  declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.steering_edges", rclcpp::ParameterValue(field_speed_limit.steering_edges));
+  declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.wheel_speeds", rclcpp::ParameterValue(field_speed_limit.wheel_speeds));
+  declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.backward_wheel_speed", rclcpp::ParameterValue(field_speed_limit.backward_wheel_speed));
+  declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.angle_margin", rclcpp::ParameterValue(field_speed_limit.angle_margin));
+  declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.ramp", rclcpp::ParameterValue(field_speed_limit.ramp));
 
   // Homotopy Class Planner
   declare_parameter_if_not_declared(nh, name + "." + "enable_homotopy_class_planning", rclcpp::ParameterValue(hcp.enable_homotopy_class_planning));
@@ -281,6 +290,15 @@ void TebConfig::loadRosParamFromNodeHandle(const nav2::LifecycleNode::SharedPtr 
   nh->get_parameter_or(name + "." + "weight_adapt_factor", optim.weight_adapt_factor, optim.weight_adapt_factor);
   nh->get_parameter_or(name + "." + "obstacle_cost_exponent", optim.obstacle_cost_exponent, optim.obstacle_cost_exponent);
   nh->get_parameter_or(name + "." + "weight_velocity_obstacle_ratio", optim.weight_velocity_obstacle_ratio, optim.weight_velocity_obstacle_ratio);
+  nh->get_parameter_or(name + "." + "weight_field_speed_limit", optim.weight_field_speed_limit, optim.weight_field_speed_limit);
+
+  // Field speed limit
+  nh->get_parameter_or(name + "." + "field_speed_limit.enabled", field_speed_limit.enabled, field_speed_limit.enabled);
+  nh->get_parameter_or(name + "." + "field_speed_limit.steering_edges", field_speed_limit.steering_edges, field_speed_limit.steering_edges);
+  nh->get_parameter_or(name + "." + "field_speed_limit.wheel_speeds", field_speed_limit.wheel_speeds, field_speed_limit.wheel_speeds);
+  nh->get_parameter_or(name + "." + "field_speed_limit.backward_wheel_speed", field_speed_limit.backward_wheel_speed, field_speed_limit.backward_wheel_speed);
+  nh->get_parameter_or(name + "." + "field_speed_limit.angle_margin", field_speed_limit.angle_margin, field_speed_limit.angle_margin);
+  nh->get_parameter_or(name + "." + "field_speed_limit.ramp", field_speed_limit.ramp, field_speed_limit.ramp);
   
   // Homotopy Class Planner
   nh->get_parameter_or(name + "." + "enable_homotopy_class_planning", hcp.enable_homotopy_class_planning, hcp.enable_homotopy_class_planning);
@@ -595,6 +613,16 @@ rcl_interfaces::msg::SetParametersResult
         optim.weight_adapt_factor = parameter.as_double();
       } else if (name == node_name + ".obstacle_cost_exponent") {
         optim.obstacle_cost_exponent = parameter.as_double();
+      } else if (name == node_name + ".weight_field_speed_limit") {
+        optim.weight_field_speed_limit = parameter.as_double();
+      }
+      // Field speed limit
+      else if (name == node_name + ".field_speed_limit.backward_wheel_speed") {
+        field_speed_limit.backward_wheel_speed = parameter.as_double();
+      } else if (name == node_name + ".field_speed_limit.angle_margin") {
+        field_speed_limit.angle_margin = parameter.as_double();
+      } else if (name == node_name + ".field_speed_limit.ramp") {
+        field_speed_limit.ramp = parameter.as_double();
       }
       // Homotopy Class Planner
       else if (name == node_name + ".selection_cost_hysteresis") {
@@ -670,6 +698,10 @@ rcl_interfaces::msg::SetParametersResult
       } else if (name == node_name + ".footprint_model.line_end") {
         reload_footprint = true;
         line_end = parameter.as_double_array();
+      } else if (name == node_name + ".field_speed_limit.steering_edges") {
+        field_speed_limit.steering_edges = parameter.as_double_array();
+      } else if (name == node_name + ".field_speed_limit.wheel_speeds") {
+        field_speed_limit.wheel_speeds = parameter.as_double_array();
       }
     }
 
@@ -749,6 +781,10 @@ rcl_interfaces::msg::SetParametersResult
         optim.optimization_activate = parameter.as_bool();
       } else if (name == node_name + ".optimization_verbose") {
         optim.optimization_verbose = parameter.as_bool();
+      }
+      // Field speed limit
+      else if (name == node_name + ".field_speed_limit.enabled") {
+        field_speed_limit.enabled = parameter.as_bool();
       }
       // Homotopy Class Planner
       else if (name == node_name + ".enable_homotopy_class_planning") {
@@ -893,6 +929,19 @@ void TebConfig::checkParameters() const
   
   if ((robot.steering_latency_s > 0 || robot.steering_rate_limit > 0) && (robot.control_latency_s <= 0 || robot.wheelbase <= 0))
     RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: steering_latency_s / steering_rate_limit need control_latency_s > 0 and wheelbase > 0, the steering model is off.");
+
+  if (field_speed_limit.enabled)
+  {
+    std::string error;
+    if (!teb_local_planner::field_speed_limit::validate(field_speed_limit, &error)) // namespace, not the member
+      RCLCPP_ERROR(logger_, "TebLocalPlannerROS() Param Error: field_speed_limit is disabled, invalid ladder: %s", error.c_str());
+    else if (robot.wheelbase == 0)
+      RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: field_speed_limit needs wheelbase != 0 (car-like robot), the field speed limit is off.");
+    else if (robot.max_vel_y != 0)
+      RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: field_speed_limit is only applied to non-holonomic robots (max_vel_y == 0), the field speed limit is off.");
+    else if (field_speed_limit.wheel_speeds.back() <= optim.penalty_epsilon || field_speed_limit.backward_wheel_speed <= optim.penalty_epsilon)
+      RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: a field_speed_limit wheel speed is <= penalty_epsilon. The resulting bound is negative. Undefined behavior...");
+  }
 
   if (robot.cmd_angle_instead_rotvel && robot.min_turning_radius==0)
     RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: parameter cmd_angle_instead_rotvel is non-zero but min_turning_radius is set to zero: undesired behavior. You are mixing a carlike and a diffdrive robot");

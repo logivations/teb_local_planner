@@ -592,6 +592,16 @@ protected:
    * @see optimizeGraph
    */
   void AddEdgesVelocity();
+
+  /**
+   * @brief Add all edges (local cost functions) for limiting the drive-wheel speed by steering angle (car-like robots).
+   *
+   * Only if field_speed_limit.enabled, weight_field_speed_limit > 0, wheelbase != 0, max_vel_y == 0 and the ladder is valid.
+   * @see EdgeFieldSpeedLimit
+   * @see buildGraph
+   * @see optimizeGraph
+   */
+  void AddEdgesFieldSpeedLimit();
   
   /**
    * @brief Add all edges (local cost functions) for limiting the translational and angular acceleration.
