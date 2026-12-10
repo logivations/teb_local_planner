@@ -724,10 +724,10 @@ constexpr double kLowSpeed = 0.2;  // m/s
 constexpr double kHighSpeed = 0.6;  // m/s, well below max_vel_x: the plans still accelerate
 
 // Robot standing at the origin, goal 6 m straight ahead, the slowly accelerating drive. TEB with the
-// latency compensation as configured on the robots (dead time + braking lag); with feed-forward the
-// predictor knows the acceleration lag and the command leads by the planned speed
-// control_accel_feedforward_s ahead (sampled from the plan as TebLocalPlannerROS does).
-ForwardStartResult forwardStart(const nav2::LifecycleNode::SharedPtr& node, double feedforward)
+// latency compensation (dead time + braking lag, accel_lag as given); with feed-forward the command leads
+// by the plan's speed increase over control_accel_feedforward_s (sampled from the plan as
+// TebLocalPlannerROS does).
+ForwardStartResult forwardStart(const nav2::LifecycleNode::SharedPtr& node, double feedforward, double accel_lag)
 {
   teb_local_planner::TebConfig cfg;
   configureGeneralFollowPath(cfg);
@@ -739,7 +739,7 @@ ForwardStartResult forwardStart(const nav2::LifecycleNode::SharedPtr& node, doub
   ControlLatencyPredictor::Params params;
   params.latency = kDeadTime;
   params.lag = kLag;
-  params.accel_lag = feedforward > 0.0 ? kAccelLag : 0.0;
+  params.accel_lag = accel_lag;
   params.min_speed = 0.05;
   predictor.setParams(params);
 
@@ -780,7 +780,7 @@ ForwardStartResult forwardStart(const nav2::LifecycleNode::SharedPtr& node, doub
       limits.vmax = cfg.robot.max_vel_x;
       limits.max_omega = cfg.robot.max_vel_theta;
       if (teb_local_planner::accel_feedforward::samplePlan(at, feedforward, plan))
-        teb_local_planner::accel_feedforward::apply(vx, omega, plan, limits);
+        teb_local_planner::accel_feedforward::apply(vx, omega, plan, start.v, limits);
     }
     predictor.addCommand(t, vx, omega);
     in_flight.emplace_back(t, vx);
@@ -813,29 +813,33 @@ ForwardStartResult forwardStart(const nav2::LifecycleNode::SharedPtr& node, doub
 }
 
 // kauf-amr3 2026-12-10: TEB plans acc_lim_x 0.4 m/s^2 but the drive made only ~0.2 m/s^2. With the
-// feed-forward (and the predictor knowing the acceleration lag) the slow drive accelerates clearly harder,
-// the leading commands do not run away (start speed inflated by the prediction -> more lead) above
+// predictor knowing the acceleration lag, TEB plans from the speed the slow drive really reaches, and
+// without a lead the drive makes less than planned (in this simulation ~0.9x: TEB's own command already
+// leads its start speed). With the feed-forward (look-ahead = the drive's time constant) it accelerates
+// clearly harder and makes the planned acceleration: not much less, and not twice as much as with the
+// planned speed on top of the first segment's lead. The leading commands must not run away above
 // max_vel_x, and the robot still stops at the goal.
-// Note: in this simulation TEB's first plan segment already leads the plan's start speed by ~0.25 m/s,
-// so without feed-forward the drive makes about the planned acceleration, and with feed-forward 1.2 s it
-// makes about twice the planned one (logged below).
-TEST_F(ControlLatencyTest, accelFeedforwardAcceleratesTheSlowDriveWithoutRunaway)
+TEST_F(ControlLatencyTest, accelFeedforwardMakesTheSlowDriveFollowThePlannedAcceleration)
 {
-  const ForwardStartResult plain = forwardStart(node_, 0.0);
-  const ForwardStartResult fed = forwardStart(node_, kAccelLag);
-  RCLCPP_INFO(node_->get_logger(),
-              "plain: drive %.2f m/s^2 (planned %.2f), max %.3f m/s, overshoot %.3f m, final error %.3f m, final "
-              "speed %.3f | feed-forward: drive %.2f m/s^2 (planned %.2f), max %.3f m/s, overshoot %.3f m, final "
-              "error %.3f m, final speed %.3f",
-              plain.drive_accel, plain.planned_accel, plain.max_speed, plain.overshoot, plain.final_error,
-              plain.final_speed, fed.drive_accel, fed.planned_accel, fed.max_speed, fed.overshoot, fed.final_error,
-              fed.final_speed);
+  auto log = [this](const char* name, const ForwardStartResult& r) {
+    RCLCPP_INFO(node_->get_logger(),
+                "FORWARD START %s: drive %.3f m/s^2, planned %.3f m/s^2, max %.3f m/s, overshoot %.3f m, "
+                "final error %.3f m, final speed %.3f m/s",
+                name, r.drive_accel, r.planned_accel, r.max_speed, r.overshoot, r.final_error, r.final_speed);
+  };
+  log("lag only, no feed-forward (robot config before)", forwardStart(node_, 0.0, 0.0));
+  const ForwardStartResult no_lead = forwardStart(node_, 0.0, kAccelLag);
+  log("accel_lag 1.2, no feed-forward", no_lead);
+  log("accel_lag 1.2, feed-forward 0.8 s", forwardStart(node_, 0.8, kAccelLag));
+  const ForwardStartResult fed = forwardStart(node_, kAccelLag, kAccelLag);
+  log("accel_lag 1.2, feed-forward 1.2 s", fed);
+  log("accel_lag 1.2, feed-forward 1.6 s", forwardStart(node_, 1.6, kAccelLag));
 
-  ASSERT_GT(plain.planned_accel, 0.0);
+  ASSERT_GT(no_lead.drive_accel, 0.0);
   ASSERT_GT(fed.planned_accel, 0.0);
-  ASSERT_GT(plain.drive_accel, 0.0);
-  // the lead makes the slow drive accelerate clearly harder than without it
-  EXPECT_GT(fed.drive_accel, 1.3 * plain.drive_accel);
+  // the lead makes the slow drive accelerate clearly harder, as planned
+  EXPECT_GT(fed.drive_accel, 1.15 * no_lead.drive_accel);
+  EXPECT_NEAR(fed.drive_accel, fed.planned_accel, 0.25 * fed.planned_accel);
   // no runaway: the lead never drives the robot above the speed limit, and it still stops at the goal
   EXPECT_LT(fed.max_speed, 1.3 + 0.01);
   EXPECT_LT(fed.overshoot, 0.05);

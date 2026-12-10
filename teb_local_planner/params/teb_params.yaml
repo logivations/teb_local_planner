@@ -35,8 +35,9 @@ controller_server:
       control_lag_s: 0.0
       # first-order lag [s] while the drive speeds up in the same direction (0 = control_lag_s)
       control_accel_lag_s: 0.0
-      # acceleration feed-forward [s]: while the plan accelerates, command the speed planned this far
-      # ahead (drive lags while accelerating; set control_accel_lag_s with it); 0 = off
+      # acceleration feed-forward [s]: while the plan accelerates, command its start speed plus its speed
+      # increase over this look-ahead (= the drive's acceleration time constant; set control_accel_lag_s
+      # with it); 0 = off
       control_accel_feedforward_s: 0.0
       steering_latency_s: 0.0
       steering_rate_limit: 0.0

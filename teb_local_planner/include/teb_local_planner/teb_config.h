@@ -130,7 +130,7 @@ public:
     double control_latency_min_speed; //!< Measured speed and newest executed command below this [m/s]: no prediction (standstill)
     double control_lag_s; //!< Time constant [s] of the drive's first-order speed response after control_latency_s (dead time); 0 = pure dead time
     double control_accel_lag_s; //!< Time constant [s] of the drive's first-order speed response while it speeds up; 0 = control_lag_s
-    double control_accel_feedforward_s; //!< While the plan accelerates, command the planned speed this far [s] ahead (lagging drive); 0 = off
+    double control_accel_feedforward_s; //!< While the plan accelerates, command its start speed plus its speed increase over this look-ahead [s] (drive's acceleration time constant); 0 = off
     std::string control_latency_executed_cmd_topic; //!< TwistStamped topic of the commands the drive executes (after smoother / collision monitor); empty = predict with TEB's own commands. Read at startup.
   } robot; //!< Robot related parameters
 

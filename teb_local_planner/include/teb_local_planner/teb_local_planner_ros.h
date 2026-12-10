@@ -365,8 +365,8 @@ protected:
 
   /**
    * @brief Acceleration feed-forward (control_accel_feedforward_s, see accel_feedforward::apply): while
-   * the plan accelerates, raise the forward command to the planned speed control_accel_feedforward_s
-   * after the plan start, keeping the steering angle. Call with the config lock held.
+   * the plan accelerates, raise the forward command to the plan's start speed plus its speed increase
+   * over control_accel_feedforward_s, keeping the steering angle. Call with the config lock held.
    * @param vx [in,out] forward speed command
    * @param omega [in,out] turn rate command, scaled with vx
    * @param max_vel_x forward speed cap of this cycle (as passed to saturateVelocity)

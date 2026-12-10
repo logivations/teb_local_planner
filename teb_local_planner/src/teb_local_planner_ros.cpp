@@ -498,7 +498,7 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
                    max_vel_theta, max_velocity_x_backwards);
 
   // Acceleration feed-forward: the drive follows a speed step with a slow first-order lag while it speeds
-  // up, so while the plan accelerates command the speed it plans control_accel_feedforward_s ahead.
+  // up, so while the plan accelerates lead with its speed increase over control_accel_feedforward_s.
   if (cfg_->robot.control_accel_feedforward_s > 0.0)
     applyAccelFeedforward(cmd_vel.twist.linear.x, cmd_vel.twist.angular.z, max_velocity_x, max_vel_theta);
 
@@ -1274,9 +1274,11 @@ void TebLocalPlannerROS::applyAccelFeedforward(double& vx, double& omega, double
 
   const double vx_before = vx;
   const double omega_before = omega;
-  if (accel_feedforward::apply(vx, omega, plan, limits))
-    RCLCPP_DEBUG(logger_, "TebLocalPlannerROS: accel feed-forward vx %.3f -> %.3f (omega %.3f -> %.3f, plan at %.2f s: %.3f)",
-                 vx_before, vx, omega_before, omega, horizon, plan.back().v);
+  // robot_vel_: the start velocity TEB planned from this cycle (predicted with the latency compensation)
+  if (accel_feedforward::apply(vx, omega, plan, robot_vel_.linear.x, limits))
+    RCLCPP_DEBUG(logger_, "TebLocalPlannerROS: accel feed-forward vx %.3f -> %.3f (omega %.3f -> %.3f; plan start %.3f, "
+                 "first segment %.3f, at %.2f s %.3f)",
+                 vx_before, vx, omega_before, omega, robot_vel_.linear.x, plan.front().v, horizon, plan.back().v);
 }
 
 void TebLocalPlannerROS::rememberOwnCommand(double t, double v, double omega)

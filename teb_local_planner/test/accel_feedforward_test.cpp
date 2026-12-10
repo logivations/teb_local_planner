@@ -63,11 +63,38 @@ TEST(AccelFeedforward, acceleratingPlanCommandsThePlannedSpeedAhead)
   ASSERT_DOUBLE_EQ(plan.back().t, kHorizon);
   double v = 0.4, omega = 0.05;
   const double steering_before = steering(v, omega);
-  ASSERT_TRUE(aff::apply(v, omega, plan, aff::Limits{}));
+  ASSERT_TRUE(aff::apply(v, omega, plan, plan.front().v, aff::Limits{}));
   EXPECT_NEAR(v, ramp(kHorizon), 1e-12);
   // the curve the plan drives stays the same: omega scaled with v, steering angle unchanged
   EXPECT_NEAR(omega, 0.05 * ramp(kHorizon) / 0.4, 1e-12);
   EXPECT_NEAR(steering(v, omega), steering_before, 1e-9);
+}
+
+// Regression (closed-loop simulation, control_latency_test): TEB's first plan segment already leads the
+// plan's start speed (~0.25 m/s); the planned speed at the look-ahead time on top of that made the drive
+// accelerate twice as hard as planned. Only the plan's increase after the first segment is added to the
+// start speed; a first segment below the start speed does not add anything.
+TEST(AccelFeedforward, firstSegmentLeadOverTheStartSpeedIsNotAddedTwice)
+{
+  const double v_start = 0.3;
+  const auto plan = sample(ramp);  // first segment 0.4 m/s, 0.1 m/s above the start speed
+  double v = 0.4, omega = 0.05;
+  const double steering_before = steering(v, omega);
+  ASSERT_TRUE(aff::apply(v, omega, plan, v_start, aff::Limits{}));
+  EXPECT_NEAR(v, v_start + (ramp(kHorizon) - ramp(0.0)), 1e-12);
+  EXPECT_NEAR(steering(v, omega), steering_before, 1e-9);
+
+  // first segment below the start speed (TEB brakes the start a little): target is the planned speed
+  v = 0.4;
+  omega = 0.05;
+  ASSERT_TRUE(aff::apply(v, omega, plan, 0.45, aff::Limits{}));
+  EXPECT_NEAR(v, ramp(kHorizon), 1e-12);
+
+  // the lead eats the whole planned increase: nothing to raise
+  v = 0.4;
+  omega = 0.05;
+  EXPECT_FALSE(aff::apply(v, omega, plan, 0.4 - 0.4 * kHorizon, aff::Limits{}));
+  EXPECT_DOUBLE_EQ(v, 0.4);
 }
 
 // Regression guard against overshoot: a plan that levels off within the look-ahead must not be
@@ -77,7 +104,7 @@ TEST(AccelFeedforward, planLevellingOffCommandsThePlateau)
   const auto plan = sample([](double t) { return std::min(ramp(t), 0.6); });
   double v = 0.4, omega = -0.1;
   const double steering_before = steering(v, omega);
-  ASSERT_TRUE(aff::apply(v, omega, plan, aff::Limits{}));
+  ASSERT_TRUE(aff::apply(v, omega, plan, plan.front().v, aff::Limits{}));
   EXPECT_NEAR(v, 0.6, 1e-12);
   EXPECT_NEAR(steering(v, omega), steering_before, 1e-9);
 }
@@ -94,8 +121,9 @@ TEST(AccelFeedforward, planSlowingWithinTheLookAheadKeepsTheCommand)
   };
   for (const auto& profile : slowing)
   {
+    const auto plan = sample(profile);
     double v = 0.4, omega = 0.05;
-    EXPECT_FALSE(aff::apply(v, omega, sample(profile), aff::Limits{}));
+    EXPECT_FALSE(aff::apply(v, omega, plan, plan.front().v, aff::Limits{}));
     EXPECT_DOUBLE_EQ(v, 0.4);
     EXPECT_DOUBLE_EQ(omega, 0.05);
   }
@@ -109,14 +137,14 @@ TEST(AccelFeedforward, raisedCommandStaysWithinTheSpeedLimits)
   aff::Limits limits;
   limits.vmax = 0.55;
   double v = 0.4, omega = 0.0;
-  ASSERT_TRUE(aff::apply(v, omega, plan, limits));
+  ASSERT_TRUE(aff::apply(v, omega, plan, plan.front().v, limits));
   EXPECT_DOUBLE_EQ(v, 0.55);
 
   limits.max_omega = 0.3;
   v = 0.4;
   omega = 0.25;
   const double steering_before = steering(v, omega);
-  ASSERT_TRUE(aff::apply(v, omega, plan, limits));
+  ASSERT_TRUE(aff::apply(v, omega, plan, plan.front().v, limits));
   EXPECT_NEAR(omega, 0.3, 1e-12);
   EXPECT_NEAR(v, 0.4 * 0.3 / 0.25, 1e-12);
   EXPECT_NEAR(steering(v, omega), steering_before, 1e-9);
@@ -124,7 +152,7 @@ TEST(AccelFeedforward, raisedCommandStaysWithinTheSpeedLimits)
   // already at the limit: nothing to raise
   v = 0.55;
   omega = 0.0;
-  EXPECT_FALSE(aff::apply(v, omega, plan, limits));
+  EXPECT_FALSE(aff::apply(v, omega, plan, plan.front().v, limits));
 }
 
 // With the field speed limit the lead must not push the drive-wheel speed above the collision monitor's
@@ -143,7 +171,7 @@ TEST(AccelFeedforward, fieldCapLimitsTheDriveWheelSpeedAtTheSameSteeringAngle)
   double v = 0.5, omega = 0.5 * std::tan(angle) / kWheelbase;
   const double cap = fsl::wheelSpeedLimit(field, v, omega, kWheelbase);
   ASSERT_NEAR(cap, 0.984, 1e-9);
-  ASSERT_TRUE(aff::apply(v, omega, plan, limits));
+  ASSERT_TRUE(aff::apply(v, omega, plan, plan.front().v, limits));
   EXPECT_NEAR(fsl::wheelSpeed(v, omega, kWheelbase), cap, 1e-9);
   EXPECT_GT(v, 0.5);
   EXPECT_NEAR(steering(v, omega), angle, 1e-9);
@@ -151,7 +179,8 @@ TEST(AccelFeedforward, fieldCapLimitsTheDriveWheelSpeedAtTheSameSteeringAngle)
   // already above the cap at this angle: unchanged, not lowered
   v = 0.95;
   omega = 0.95 * std::tan(angle) / kWheelbase;
-  EXPECT_FALSE(aff::apply(v, omega, sample([](double t) { return 0.95 + 0.5 * t; }), limits));
+  const auto fast_plan = sample([](double t) { return 0.95 + 0.5 * t; });
+  EXPECT_FALSE(aff::apply(v, omega, fast_plan, fast_plan.front().v, limits));
   EXPECT_DOUBLE_EQ(v, 0.95);
 }
 
@@ -164,7 +193,7 @@ TEST(AccelFeedforward, noFeedforwardNearStandstillOrInReverse)
   for (double v0 : {0.0, 0.03, -0.01, -0.3})
   {
     double v = v0, omega = 0.2;
-    EXPECT_FALSE(aff::apply(v, omega, plan, aff::Limits{}));
+    EXPECT_FALSE(aff::apply(v, omega, plan, plan.front().v, aff::Limits{}));
     EXPECT_DOUBLE_EQ(v, v0);
     EXPECT_DOUBLE_EQ(omega, 0.2);
   }

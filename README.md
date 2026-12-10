@@ -46,7 +46,7 @@ while driving 4x larger command steps).
 | `control_latency_s` | 0.0 | dead time [s] from a command to the drive's reaction (with `control_lag_s` 0: to the measured motion); 0 disables the compensation |
 | `control_lag_s` | 0.0 | time constant [s] of the drive's first-order speed response after the dead time; 0 = pure dead time |
 | `control_accel_lag_s` | 0.0 | time constant [s] of the first-order speed response while the drive speeds up in the same direction; 0 = `control_lag_s` |
-| `control_accel_feedforward_s` | 0.0 | acceleration feed-forward: while the plan accelerates, command the speed planned this far [s] ahead; 0 = off (see below) |
+| `control_accel_feedforward_s` | 0.0 | acceleration feed-forward: while the plan accelerates, add the plan's speed increase over this look-ahead [s] (the drive's acceleration time constant) to its start speed; 0 = off (see below) |
 | `control_latency_executed_cmd_topic` | "" | TwistStamped topic of the commands the drive executes; empty = TEB's own commands. Read at startup |
 | `control_latency_min_speed` | 0.05 | no prediction while the measured speed and the newest command are below this [m/s] |
 | `steering_latency_s` | 0.0 | car-like steering model: dead time [s] from a command to the wheel angle |
@@ -78,10 +78,14 @@ follows speed steps with a slow first-order lag while it accelerates reaches onl
 planned acceleration (kauf-amr3: 0.18-0.19 m/s^2 against `acc_lim_x` 0.4). Raising `acc_lim_x` would
 make TEB plan accelerations and braking the robot cannot do. With `control_accel_feedforward_s > 0`
 the forward command leads instead: when the plan keeps accelerating (its speed does not drop within
-the next `control_accel_feedforward_s`) and the planned speed `control_accel_feedforward_s` after the
-plan start is above the command, the command is raised to that planned speed. Where the plan levels
-off within the look-ahead this is the plateau, which a first-order drive approaches without overshoot;
-where the plan slows down the command stays as planned. The raised speed is capped by `max_vel_x`
+the next `control_accel_feedforward_s`), the command is raised to the plan's start speed plus the
+speed increase the plan has from its first segment to `control_accel_feedforward_s` (a first-order
+drive with time constant tau follows a ramp of acceleration a with the command v + tau * a, so set it
+to the drive's acceleration time constant). The increase is counted from the first segment, not from
+the start speed, because TEB's first segment already leads the start speed (~0.25 m/s in simulation;
+counting it again made the drive accelerate twice as hard as planned). Where the plan levels off
+within the look-ahead the increase ends at the plateau, which a first-order drive approaches without
+overshoot; where the plan slows down the command stays as planned. The raised speed is capped by `max_vel_x`
 (as reduced this cycle), `max_vel_theta` and, with `field_speed_limit.enabled`, the drive-wheel speed
 cap at the command's steering angle, and is never below the original command. The turn rate is scaled
 with the speed, so the steering angle stays the same. Only forward commands of at least 0.05 m/s are
