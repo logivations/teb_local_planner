@@ -104,6 +104,9 @@ controller_server:
         backward_wheel_speed: 0.489 # [m/s] all angles
         angle_margin: 0.02 # [rad] the slower cap applies from edge - angle_margin
         ramp: 0.03 # [rad] linear ramp to the slower cap, ending at edge - angle_margin
+        # [s] the speed of a segment must also fit the steering of the segments starting within this time
+        # after it (drive brakes and steers late, the collision monitor checks the measured speed); 0 = off
+        anticipation_s: 0.0
 
       # Homotopy Class Planner
 

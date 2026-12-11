@@ -112,6 +112,22 @@ the real step cap. Backward motion has a single cap for all angles. The constrai
 non-holonomic robots with `wheelbase != 0` and a valid ladder; an invalid ladder is reported as an error
 and the limit stays off.
 
+Anticipation (`field_speed_limit.anticipation_s > 0`): the drive follows the speed command late (dead
+time + lag) and the wheel turns at a limited rate, while the collision monitor checks the commanded
+steering against the *measured* drive-wheel speed. Capping each segment only by its own steering lets TEB
+brake and turn in at the same moment; the measured speed is then still above the cap of the new steering
+and the monitor holds the wheel at the bucket edge and cuts the speed (kauf-amr3 2026-12-11 06:17:47:
+wheel held at -8.9 deg at a measured 1.39 m/s against the 1.18 m/s cap of the 17 deg bucket, later cut
+to 0.66 m/s). With anticipation the speed `v_i` of each segment also has to fit the steering `delta_j`
+of every later segment that starts within `anticipation_s` after it (`EdgeFieldSpeedLimitAnticipation`,
+drive-wheel speed `|v_i| / cos(delta_j)` against the cap at `delta_j`, same weight), so TEB brakes
+before it turns in. The window is taken from the time differences when the graph is built (pairs fixed
+within one optimizer run), so it is time based, not a fixed number of segments. It has to cover the
+drive's speed delay (dead time + braking lag, ~0.5-0.8 s on the tricycle), which at `dt_ref` 0.4 means
+two to three segments: in the closed-loop corner test (`control_latency_test`, 62 deg corner entered at
+1.44 m/s with the drive, steering and collision monitor models) 0.6 s barely changes anything, 1.2 s
+cuts the time the monitor holds the steering from ~1.1 s to ~0.5 s at the same corner time.
+
 | Parameter | Default | Meaning |
 |---|---|---|
 | `field_speed_limit.enabled` | false | add the wheel speed constraint (off: planner unchanged) |
@@ -120,6 +136,7 @@ and the limit stays off.
 | `field_speed_limit.backward_wheel_speed` | 0.489 | wheel speed cap [m/s] when driving backward, all angles |
 | `field_speed_limit.angle_margin` | 0.02 | [rad] the slower cap applies from `edge - angle_margin` |
 | `field_speed_limit.ramp` | 0.03 | [rad] width of the ramp to the slower cap (each bucket must be at least this wide) |
+| `field_speed_limit.anticipation_s` | 0.0 | [s] the speed of a segment must also fit the steering of the segments that start within this time after it; 0 = off |
 | `weight_field_speed_limit` | 10.0 | optimization weight of the constraint |
 
 ## Citing the Software

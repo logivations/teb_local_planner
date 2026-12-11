@@ -71,6 +71,10 @@ TEST(FieldSpeedLimit, InvalidLadders)
   EXPECT_FALSE(fsl::validate(cfg));
 
   cfg = defaultLadder();
+  cfg.anticipation_s = -0.4;  // a negative window would silently turn the anticipation off
+  EXPECT_FALSE(fsl::validate(cfg));
+
+  cfg = defaultLadder();
   cfg.ramp = 0.2;  // wider than bucket (0.1745, 0.2967]
   std::string error;
   EXPECT_FALSE(fsl::validate(cfg, &error));
@@ -189,4 +193,56 @@ TEST(FieldSpeedLimit, EmptyLadderDoesNotLimit)
   FieldSpeedLimitConfig cfg;
   EXPECT_TRUE(std::isinf(fsl::forwardLimit(cfg, 0.3)));
   EXPECT_DOUBLE_EQ(fsl::penalty(cfg, 5.0, 1.0, kWheelbase, 0.05), 0.0);
+}
+
+// kauf-amr3 2026-12-11 06:17:47: TEB kept 1.44 m/s on the segment before the turn-in and only slowed the
+// turning segment, the monitor then held the wheel against the measured speed. The anticipation penalty
+// charges the earlier segment's speed at the later segment's steering angle.
+TEST(FieldSpeedLimit, AnticipatedPenaltyChargesTheSpeedAtTheLaterSteering)
+{
+  const FieldSpeedLimitConfig cfg = defaultLadder();
+  const double eps = 0.05;
+  // later segment at 0.89 m/s steering 0.22 rad (12.6 deg, second bucket, cap 1.182)
+  const double delta = 0.22;
+  const double v_j = 0.89;
+  const double omega_j = v_j * std::tan(delta) / kWheelbase;
+  ASSERT_NEAR(fsl::forwardLimit(cfg, delta), 1.182, 1e-12);
+  // the turning segment itself fits its cap ...
+  EXPECT_DOUBLE_EQ(fsl::penalty(cfg, v_j, omega_j, kWheelbase, eps), 0.0);
+  // ... but 1.44 m/s on the straight segment before it does not fit that steering
+  EXPECT_NEAR(fsl::anticipatedPenalty(cfg, 1.44, v_j, omega_j, kWheelbase, eps),
+              1.44 / std::cos(delta) - (1.182 - eps), 1e-12);
+  // a straight later segment does not charge anything
+  EXPECT_DOUBLE_EQ(fsl::anticipatedPenalty(cfg, 1.40, 1.40, 0.0, kWheelbase, eps), 0.0);
+  // a speed that fits: 1.0 m/s at 0.22 rad = 1.025 m/s wheel < 1.132
+  EXPECT_DOUBLE_EQ(fsl::anticipatedPenalty(cfg, 1.0, v_j, omega_j, kWheelbase, eps), 0.0);
+}
+
+// The pair penalty must reduce to the per-segment penalty for the same motion, else the two edges pull the
+// optimizer to different speeds on a constant curve.
+TEST(FieldSpeedLimit, AnticipatedPenaltyOfTheSameMotionIsThePenalty)
+{
+  const FieldSpeedLimitConfig cfg = defaultLadder();
+  const double eps = 0.05;
+  for (double v : {1.3, 0.9, -0.6, 0.3})
+    for (double omega : {0.0, 0.1, 0.4, -0.25})
+      EXPECT_NEAR(fsl::anticipatedPenalty(cfg, v, v, omega, kWheelbase, eps),
+                  fsl::penalty(cfg, v, omega, kWheelbase, eps), 1e-12)
+          << "v " << v << " omega " << omega;
+}
+
+// Direction change between the segments (the wheel turns over standstill): nothing to anticipate. Turning
+// on the spot later (v_j = 0) asks the earlier segment to be slow, with a finite penalty for the optimizer.
+TEST(FieldSpeedLimit, AnticipatedPenaltyDirectionChangeAndTurnOnTheSpot)
+{
+  const FieldSpeedLimitConfig cfg = defaultLadder();
+  const double eps = 0.05;
+  EXPECT_DOUBLE_EQ(fsl::anticipatedPenalty(cfg, 0.5, -0.3, 0.3, kWheelbase, eps), 0.0);
+  EXPECT_DOUBLE_EQ(fsl::anticipatedPenalty(cfg, -0.5, 0.3, 0.3, kWheelbase, eps), 0.0);
+  const double pivot = fsl::anticipatedPenalty(cfg, 0.5, 0.0, 0.3, kWheelbase, eps);
+  EXPECT_TRUE(std::isfinite(pivot));
+  EXPECT_NEAR(pivot, 0.5 / fsl::kMinAnticipationCos - (0.489 - eps), 1e-12);
+  // backward: the backward cap at the later steering
+  EXPECT_NEAR(fsl::anticipatedPenalty(cfg, -0.45, -0.3, 0.2, kWheelbase, eps),
+              0.45 / std::cos(fsl::steeringAngle(-0.3, 0.2, kWheelbase)) - (0.489 - eps), 1e-12);
 }

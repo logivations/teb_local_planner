@@ -386,6 +386,7 @@ public:
     field_speed_limit.backward_wheel_speed = 0.489;
     field_speed_limit.angle_margin = 0.02;
     field_speed_limit.ramp = 0.03;
+    field_speed_limit.anticipation_s = 0.0;
 
     // Homotopy Class Planner
 

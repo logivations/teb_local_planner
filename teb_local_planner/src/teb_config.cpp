@@ -150,6 +150,7 @@ void TebConfig::declareParameters(const nav2::LifecycleNode::SharedPtr nh, const
   declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.backward_wheel_speed", rclcpp::ParameterValue(field_speed_limit.backward_wheel_speed));
   declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.angle_margin", rclcpp::ParameterValue(field_speed_limit.angle_margin));
   declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.ramp", rclcpp::ParameterValue(field_speed_limit.ramp));
+  declare_parameter_if_not_declared(nh, name + "." + "field_speed_limit.anticipation_s", rclcpp::ParameterValue(field_speed_limit.anticipation_s));
 
   // Homotopy Class Planner
   declare_parameter_if_not_declared(nh, name + "." + "enable_homotopy_class_planning", rclcpp::ParameterValue(hcp.enable_homotopy_class_planning));
@@ -303,6 +304,7 @@ void TebConfig::loadRosParamFromNodeHandle(const nav2::LifecycleNode::SharedPtr 
   nh->get_parameter_or(name + "." + "field_speed_limit.backward_wheel_speed", field_speed_limit.backward_wheel_speed, field_speed_limit.backward_wheel_speed);
   nh->get_parameter_or(name + "." + "field_speed_limit.angle_margin", field_speed_limit.angle_margin, field_speed_limit.angle_margin);
   nh->get_parameter_or(name + "." + "field_speed_limit.ramp", field_speed_limit.ramp, field_speed_limit.ramp);
+  nh->get_parameter_or(name + "." + "field_speed_limit.anticipation_s", field_speed_limit.anticipation_s, field_speed_limit.anticipation_s);
   
   // Homotopy Class Planner
   nh->get_parameter_or(name + "." + "enable_homotopy_class_planning", hcp.enable_homotopy_class_planning, hcp.enable_homotopy_class_planning);
@@ -631,6 +633,8 @@ rcl_interfaces::msg::SetParametersResult
         field_speed_limit.angle_margin = parameter.as_double();
       } else if (name == node_name + ".field_speed_limit.ramp") {
         field_speed_limit.ramp = parameter.as_double();
+      } else if (name == node_name + ".field_speed_limit.anticipation_s") {
+        field_speed_limit.anticipation_s = parameter.as_double();
       }
       // Homotopy Class Planner
       else if (name == node_name + ".selection_cost_hysteresis") {

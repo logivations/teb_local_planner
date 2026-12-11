@@ -46,6 +46,9 @@ struct FieldSpeedLimitConfig
   double backward_wheel_speed = 0.0; //!< Wheel speed cap [m/s] when driving backward (all angles)
   double angle_margin = 0.0; //!< [rad] the slower cap applies from (edge - angle_margin)
   double ramp = 0.0; //!< [rad] width of the linear ramp ending at (edge - angle_margin), keeps the limit continuous
+  //! [s] anticipation: the speed of a segment must also fit the steering of the segments that start within
+  //! this time after it (the drive brakes and the wheel turns late); 0 = each segment against its own steering
+  double anticipation_s = 0.0;
 };
 
 namespace field_speed_limit
@@ -69,6 +72,8 @@ inline bool validate(const FieldSpeedLimitConfig& cfg, std::string* error = null
     reason << "angle_margin must be >= 0 (is " << cfg.angle_margin << ")";
   else if (!std::isfinite(cfg.ramp) || cfg.ramp < 0.0)
     reason << "ramp must be >= 0 (is " << cfg.ramp << ")";
+  else if (!std::isfinite(cfg.anticipation_s) || cfg.anticipation_s < 0.0)
+    reason << "anticipation_s must be >= 0 (is " << cfg.anticipation_s << ")";
   else if (!std::isfinite(cfg.backward_wheel_speed) || cfg.backward_wheel_speed <= 0.0)
     reason << "backward_wheel_speed must be > 0 (is " << cfg.backward_wheel_speed << ")";
   else
@@ -205,6 +210,35 @@ inline double penalty(const FieldSpeedLimitConfig& cfg, double v, double omega, 
 {
   const double bound = wheelSpeedLimit(cfg, v, omega, wheelbase) - epsilon;
   const double sw = wheelSpeed(v, omega, wheelbase);
+  return sw > bound ? sw - bound : 0.0;
+}
+
+/**
+ * @brief Penalty of a segment's speed against the steering of a later segment (anticipation_s).
+ *
+ * The drive follows the speed command late (dead time + lag) and the wheel turns at a limited rate, while
+ * the collision monitor checks the commanded steering against the MEASURED drive-wheel speed. A segment
+ * that brakes only when its own steering needs it is still too fast when the wheel reaches that angle
+ * (kauf-amr3 2026-12-11 06:17:47: braking and turning in at the same moment, the monitor held the wheel
+ * at -8.9 deg and cut the speed). So the speed v_i must already fit the steering angle delta_j of a later
+ * segment j: drive-wheel speed |v_i| / cos(delta_j) against the cap at delta_j (backward cap when
+ * reversing), same epsilon convention as penalty(). No penalty when i and j move in opposite directions
+ * (the wheel turns over standstill). cos(delta_j) is floored at kMinAnticipationCos (turning on the spot
+ * gives a large, finite penalty).
+ * @param v_i base_link speed of the earlier segment [m/s] (signed)
+ * @param v_j base_link speed of the later segment [m/s] (signed)
+ * @param omega_j turn rate of the later segment [rad/s]
+ */
+constexpr double kMinAnticipationCos = 0.1;
+
+inline double anticipatedPenalty(const FieldSpeedLimitConfig& cfg, double v_i, double v_j, double omega_j,
+                                 double wheelbase, double epsilon)
+{
+  if (v_i * v_j < 0.0)
+    return 0.0;
+  const double delta = steeringAngle(v_j, omega_j, wheelbase);
+  const double sw = std::fabs(v_i) / std::max(std::cos(delta), kMinAnticipationCos);
+  const double bound = (v_i < 0.0 ? cfg.backward_wheel_speed : forwardLimit(cfg, delta)) - epsilon;
   return sw > bound ? sw - bound : 0.0;
 }
 

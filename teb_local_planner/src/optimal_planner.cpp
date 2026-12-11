@@ -147,6 +147,7 @@ void TebOptimalPlanner::registerG2OTypes()
   factory->registerType("EDGE_VELOCITY", std::make_shared<g2o::HyperGraphElementCreator<EdgeVelocity>>());
   factory->registerType("EDGE_VELOCITY_HOLONOMIC", std::make_shared<g2o::HyperGraphElementCreator<EdgeVelocityHolonomic>>());
   factory->registerType("EDGE_FIELD_SPEED_LIMIT", std::make_shared<g2o::HyperGraphElementCreator<EdgeFieldSpeedLimit>>());
+  factory->registerType("EDGE_FIELD_SPEED_LIMIT_ANTICIPATION", std::make_shared<g2o::HyperGraphElementCreator<EdgeFieldSpeedLimitAnticipation>>());
   factory->registerType("EDGE_ACCELERATION", std::make_shared<g2o::HyperGraphElementCreator<EdgeAcceleration>>());
   factory->registerType("EDGE_ACCELERATION_START", std::make_shared<g2o::HyperGraphElementCreator<EdgeAccelerationStart>>());
   factory->registerType("EDGE_ACCELERATION_GOAL", std::make_shared<g2o::HyperGraphElementCreator<EdgeAccelerationGoal>>());
@@ -801,6 +802,28 @@ void TebOptimalPlanner::AddEdgesFieldSpeedLimit()
     field_speed_edge->setInformation(information);
     field_speed_edge->setTebConfig(*cfg_);
     optimizer_->addEdge(field_speed_edge);
+  }
+
+  // anticipation: the speed of segment i also against the steering of each segment j that starts within
+  // anticipation_s after segment i starts (window from the time differences when the graph is built)
+  const double anticipation = cfg_->field_speed_limit.anticipation_s;
+  if (anticipation <= 0.0)
+    return;
+  for (int i=0; i < n - 2; ++i)
+  {
+    double t_j = 0.0;  // start of segment j after the start of segment i
+    for (int j=i+1; j < n - 1; ++j)
+    {
+      t_j += teb_.TimeDiff(j-1);
+      if (t_j >= anticipation)
+        break;
+      EdgeFieldSpeedLimitAnticipation* anticipation_edge = new EdgeFieldSpeedLimitAnticipation;
+      anticipation_edge->setSegments(teb_.PoseVertex(i), teb_.PoseVertex(i+1), teb_.TimeDiffVertex(i),
+                                     teb_.PoseVertex(j), teb_.PoseVertex(j+1), teb_.TimeDiffVertex(j));
+      anticipation_edge->setInformation(information);
+      anticipation_edge->setTebConfig(*cfg_);
+      optimizer_->addEdge(anticipation_edge);
+    }
   }
 }
 

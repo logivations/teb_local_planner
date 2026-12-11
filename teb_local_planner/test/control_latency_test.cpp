@@ -847,4 +847,342 @@ TEST_F(ControlLatencyTest, accelFeedforwardMakesTheSlowDriveFollowThePlannedAcce
   EXPECT_LT(std::fabs(fed.final_speed), 0.03);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Field speed limit in a corner: the drive brakes and steers late and the collision monitor validates the
+// commanded steering against the MEASURED drive-wheel speed (kauf-amr3 2026-12-11 06:17:47, LaneFollowPath:
+// TEB braked and turned in at the same moment, the monitor held the wheel at -8.9 deg at a measured
+// 1.39 m/s and later cut the speed to 0.66 m/s).
+
+namespace fsl = teb_local_planner::field_speed_limit;
+
+constexpr double kCornerRadius = 2.7;  // m, ~25 deg steering, the plan allows ~0.89 m/s in it
+constexpr double kCornerAngle = 62.0 * M_PI / 180.0;
+constexpr double kCornerStart = 14.0;  // m of straight before the arc
+constexpr double kCornerExit = 12.0;  // m of straight after it
+constexpr double kEntrySpeed = 1.44;  // m/s
+constexpr double kBrakeLag = 0.28;  // s, drive speed lag when braking (0.25-0.3)
+constexpr double kDriveSteeringDeadTime = 0.4;  // s
+constexpr double kDriveSteeringRate = 0.31;  // rad/s (18 deg/s)
+
+struct PathPoint
+{
+  double x, y, theta, s;
+};
+
+// straight, left arc, straight; a point every 5 cm with the tangent as orientation
+std::vector<PathPoint> cornerPath()
+{
+  std::vector<PathPoint> path;
+  const double arc = kCornerRadius * kCornerAngle;
+  const double total = kCornerStart + arc + kCornerExit;
+  for (double s = 0.0; s <= total + 1e-9; s += 0.05)
+  {
+    PathPoint p{0.0, 0.0, 0.0, s};
+    if (s <= kCornerStart)
+    {
+      p.x = s;
+    }
+    else if (s <= kCornerStart + arc)
+    {
+      const double phi = (s - kCornerStart) / kCornerRadius;
+      p.x = kCornerStart + kCornerRadius * std::sin(phi);
+      p.y = kCornerRadius * (1.0 - std::cos(phi));
+      p.theta = phi;
+    }
+    else
+    {
+      const double d = s - kCornerStart - arc;
+      p.x = kCornerStart + kCornerRadius * std::sin(kCornerAngle) + d * std::cos(kCornerAngle);
+      p.y = kCornerRadius * (1.0 - std::cos(kCornerAngle)) + d * std::sin(kCornerAngle);
+      p.theta = kCornerAngle;
+    }
+    path.push_back(p);
+  }
+  return path;
+}
+
+teb_local_planner::FieldSpeedLimitConfig kauflandLadder()
+{
+  teb_local_planner::FieldSpeedLimitConfig f;
+  f.enabled = true;
+  f.steering_edges = {0.1745, 0.2967, 0.5934, 1.5708};
+  f.wheel_speeds = {1.479, 1.182, 0.984, 0.489};
+  f.backward_wheel_speed = 0.489;
+  f.angle_margin = 0.02;
+  f.ramp = 0.03;
+  return f;
+}
+
+struct MonitorOutput
+{
+  double wheel_speed;
+  double steering;
+  bool held;  // steering held at a bucket edge
+  bool cut;  // wheel speed cut to the commanded bucket's cap by more than 0.05 m/s
+};
+
+// Collision monitor steering validation: the commanded wheel speed is capped to the cap of the commanded
+// steering's bucket; while the MEASURED wheel speed is above that bucket's field speed (the cap plus the
+// monitor's speed margin), the steering is held at the edge (minus angle_margin) of the
+// last bucket whose field the measured speed still fits.
+MonitorOutput collisionMonitor(const teb_local_planner::FieldSpeedLimitConfig& f, double wheel_speed, double steering,
+                               double measured_wheel_speed)
+{
+  const double cap = fsl::stepForwardLimit(f, steering);
+  MonitorOutput out{std::min(wheel_speed, cap), steering, false, false};
+  out.cut = out.wheel_speed < wheel_speed - 0.05;  // TEB's soft constraint leaves a few cm/s
+  // the ladder caps are the fields' linear_max minus the monitor's speed margin (0.00625 + 1 %)
+  auto field_speed = [](double ladder_cap) { return (ladder_cap + 0.00625) * 1.01; };
+  if (measured_wheel_speed > field_speed(cap))
+  {
+    double allowed = f.steering_edges.front() - f.angle_margin;
+    for (std::size_t k = 0; k < f.steering_edges.size(); ++k)
+      if (field_speed(f.wheel_speeds[k]) >= measured_wheel_speed)
+        allowed = f.steering_edges[k] - f.angle_margin;
+    if (std::fabs(steering) > allowed)
+    {
+      out.steering = std::copysign(allowed, steering);
+      out.held = true;
+    }
+  }
+  return out;
+}
+
+struct CornerResult
+{
+  double min_speed = 1e9;  // m/s, base_link speed from 3 m before the arc to 2 m after it
+  double hold_time = 0.0;  // s the monitor held the steering
+  double cut_time = 0.0;  // s the monitor cut the speed by more than 0.05 m/s
+  double corner_time = -1.0;  // s from 6 m before the arc to 4 m after it
+  double max_cross_track = 0.0;  // m
+  double brake_point = -1.0;  // m before the arc where TEB's command first dropped below 1.38 m/s
+};
+
+// The robot drives the corner path at kEntrySpeed with LaneFollowPath, the latency compensation, the
+// acceleration feed-forward and the field speed limit as on kauf-amr3 (anticipation as given), the drive
+// model (speed: dead time, fast braking / slow speed-up lag; steering: dead time + rate limit) and the
+// collision monitor's steering validation between TEB and the drive.
+CornerResult cornerRun(const nav2::LifecycleNode::SharedPtr& node, double anticipation, double steering_latency)
+{
+  teb_local_planner::TebConfig cfg;
+  configureGeneralFollowPath(cfg);
+  cfg.robot.max_vel_x = cfg.robot.base_max_vel_x = 1.5;  // LaneFollowPath
+  cfg.robot.wheelbase = kWheelbase;
+  cfg.trajectory.max_global_plan_lookahead_dist = 4.0;
+  cfg.trajectory.global_plan_viapoint_sep = 0.4;
+  cfg.field_speed_limit = kauflandLadder();
+  cfg.field_speed_limit.anticipation_s = anticipation;
+  cfg.optim.weight_field_speed_limit = 10.0;
+  teb_local_planner::ObstContainer obstacles;
+  teb_local_planner::ViaPointContainer via_points;
+  teb_local_planner::TebOptimalPlanner planner(node, cfg, &obstacles, nullptr, &via_points);
+
+  ControlLatencyPredictor predictor;
+  ControlLatencyPredictor::Params params;
+  params.latency = kDeadTime;
+  params.lag = kLag;
+  params.accel_lag = kAccelLag;
+  params.steering_latency = steering_latency;
+  params.steering_rate_limit = 0.35;
+  params.wheelbase = kWheelbase;
+  params.min_speed = 0.05;
+  predictor.setParams(params);
+  constexpr double kFeedforward = 1.2;
+
+  const std::vector<PathPoint> path = cornerPath();
+  const double arc_start = kCornerStart;
+  const double arc_end = kCornerStart + kCornerRadius * kCornerAngle;
+
+  struct
+  {
+    double x = 0.0, y = 0.0, theta = 0.0;
+    double s = kEntrySpeed;  // drive-wheel speed
+    double delta = 0.0;  // wheel angle
+  } robot;
+  struct Sent
+  {
+    double t, s, delta;
+  };
+  std::deque<Sent> in_flight{{-1.0, kEntrySpeed, 0.0}};
+  auto sentAt = [&in_flight](double t) {
+    Sent c = in_flight.front();
+    for (const Sent& sent : in_flight)
+      if (sent.t <= t)
+        c = sent;
+    return c;
+  };
+  for (int k = -20; k < 0; ++k)
+    predictor.addCommand(k * kControlPeriod, kEntrySpeed, 0.0);
+
+  std::size_t closest = 0;
+  auto progress = [&](double x, double y, double& cross_track) {
+    // nearest path point, searched forward from the last one
+    std::size_t best = closest;
+    double best_d = 1e9;
+    for (std::size_t i = closest; i < std::min(path.size(), closest + 200); ++i)
+    {
+      const double d = std::hypot(path[i].x - x, path[i].y - y);
+      if (d < best_d)
+      {
+        best_d = d;
+        best = i;
+      }
+    }
+    closest = best;
+    cross_track = best_d;
+    return path[best].s;
+  };
+
+  CornerResult result;
+  double t_enter = -1.0;
+  const int plant_steps_per_cycle = static_cast<int>(std::lround(kControlPeriod / kPlantStep));
+  for (int cycle = 0; cycle * kControlPeriod < 30.0; ++cycle)
+  {
+    const double t = cycle * kControlPeriod;
+    const ControlLatencyPredictor::State measured{robot.x, robot.y, robot.theta, robot.s * std::cos(robot.delta),
+                                                  robot.s * std::sin(robot.delta) / kWheelbase};
+    double cross_track;
+    const double p = progress(robot.x, robot.y, cross_track);
+    result.max_cross_track = std::max(result.max_cross_track, cross_track);
+    if (t_enter < 0.0 && p >= arc_start - 6.0)
+      t_enter = t;
+    if (p >= arc_end + 4.0)
+    {
+      result.corner_time = t - t_enter;
+      break;
+    }
+
+    ControlLatencyPredictor::State start;
+    predictor.predict(t, measured, start);
+
+    // local plan as TebLocalPlannerROS: the plan start at the (predicted) robot pose, then the global
+    // path up to max_global_plan_lookahead_dist, via-points every global_plan_viapoint_sep
+    std::vector<geometry_msgs::msg::PoseStamped> window(1);
+    teb_local_planner::PoseSE2(start.x, start.y, start.theta).toPoseMsg(window.front().pose);
+    for (std::size_t i = closest + 1; i < path.size() && path[i].s - path[closest].s <= 4.0; ++i)
+    {
+      geometry_msgs::msg::PoseStamped ps;
+      teb_local_planner::PoseSE2(path[i].x, path[i].y, path[i].theta).toPoseMsg(ps.pose);
+      window.push_back(ps);
+    }
+    via_points.clear();
+    std::size_t prev = 0;
+    for (std::size_t i = 1; i < window.size(); ++i)
+    {
+      if (std::hypot(window[i].pose.position.x - window[prev].pose.position.x,
+                     window[i].pose.position.y - window[prev].pose.position.y) < 0.4)
+        continue;
+      via_points.emplace_back(window[i].pose.position.x, window[i].pose.position.y);
+      prev = i;
+    }
+
+    geometry_msgs::msg::Twist start_vel;
+    start_vel.linear.x = start.v;
+    start_vel.angular.z = start.omega;
+    double vx = 0.0, vy = 0.0, omega = 0.0;
+    if (planner.plan(window, &start_vel, false))
+      planner.getVelocityCommand(vx, vy, omega, cfg.trajectory.control_look_ahead_poses);
+    else
+      planner.clearPlanner();
+    // saturateVelocity (use_proportional_saturation)
+    double ratio = 1.0;
+    if (vx > cfg.robot.max_vel_x)
+      ratio = std::min(ratio, cfg.robot.max_vel_x / vx);
+    if (std::fabs(omega) > cfg.robot.max_vel_theta)
+      ratio = std::min(ratio, cfg.robot.max_vel_theta / std::fabs(omega));
+    vx *= ratio;
+    omega *= ratio;
+    {
+      std::vector<teb_local_planner::accel_feedforward::PlannedSpeed> plan;
+      auto at = [&planner](double tp, double& v, double& w) { return planner.getPlannedVelocityAt(tp, v, w); };
+      teb_local_planner::accel_feedforward::Limits limits;
+      limits.vmax = cfg.robot.max_vel_x;
+      limits.max_omega = cfg.robot.max_vel_theta;
+      limits.field = &cfg.field_speed_limit;
+      limits.wheelbase = kWheelbase;
+      if (teb_local_planner::accel_feedforward::samplePlan(at, kFeedforward, plan))
+        teb_local_planner::accel_feedforward::apply(vx, omega, plan, start.v, limits);
+    }
+    if (result.brake_point < 0.0 && vx < 1.38 && p > arc_start - 9.0 && p < arc_start)  // after the start-up
+      result.brake_point = arc_start - p;
+
+    // TEB's twist as drive-wheel speed and steering, through the collision monitor
+    const double wheel_cmd = fsl::wheelSpeed(vx, omega, kWheelbase) * (vx < 0.0 ? -1.0 : 1.0);
+    const double steer_cmd = fsl::steeringAngle(vx, omega, kWheelbase);
+    const MonitorOutput out = collisionMonitor(cfg.field_speed_limit, wheel_cmd, steer_cmd, std::fabs(robot.s));
+    result.hold_time += out.held ? kControlPeriod : 0.0;
+    result.cut_time += out.cut ? kControlPeriod : 0.0;
+    predictor.addCommand(t, out.wheel_speed * std::cos(out.steering),
+                         out.wheel_speed * std::sin(out.steering) / kWheelbase);
+    in_flight.push_back({t, out.wheel_speed, out.steering});
+    while (in_flight.size() > 2 && in_flight[1].t < t - 1.0)
+      in_flight.pop_front();
+
+    for (int i = 0; i < plant_steps_per_cycle; ++i)
+    {
+      const double ts = t + i * kPlantStep;
+      const double s_cmd = sentAt(ts - kDeadTime).s;
+      const bool speeds_up = std::fabs(s_cmd) > std::fabs(robot.s) && s_cmd * robot.s >= 0.0;
+      robot.s += (s_cmd - robot.s) * kPlantStep / (speeds_up ? kAccelLag : kBrakeLag);
+      const double delta_cmd = sentAt(ts - kDriveSteeringDeadTime).delta;
+      robot.delta += std::clamp(delta_cmd - robot.delta, -kDriveSteeringRate * kPlantStep,
+                                kDriveSteeringRate * kPlantStep);
+      const double v = robot.s * std::cos(robot.delta);
+      const double w = robot.s * std::sin(robot.delta) / kWheelbase;
+      const double theta_mid = robot.theta + 0.5 * w * kPlantStep;
+      robot.x += v * std::cos(theta_mid) * kPlantStep;
+      robot.y += v * std::sin(theta_mid) * kPlantStep;
+      robot.theta += w * kPlantStep;
+      if (p >= arc_start - 3.0 && p <= arc_end + 2.0)
+        result.min_speed = std::min(result.min_speed, v);
+    }
+  }
+  return result;
+}
+
+// kauf-amr3 2026-12-11 06:17:47: each segment's speed only fitted its own steering, TEB braked and turned in
+// at the same moment, the late drive was still fast when the commanded steering arrived and the monitor held
+// the wheel (at the 10 deg edge) and cut the speed. With anticipation the speed fits the steering coming within
+// anticipation_s: TEB brakes before it turns in, the monitor holds the steering much less, the minimum speed in
+// the corner is not lower and the corner not slower. The window has to cover the drive's speed delay (dead
+// time + braking lag, ~0.5-0.8 s), i.e. two to three plan segments at dt_ref 0.4: 0.6 s only reaches the next
+// segment. Logged for both predictor steering latencies (0.3 s as configured, 0.6 s ~ the drive's dead time +
+// rate limit).
+TEST_F(ControlLatencyTest, fieldSpeedLimitAnticipationBrakesBeforeTheTurnIn)
+{
+  std::vector<std::pair<double, double>> variants;
+  for (double steering_latency : {0.3, 0.6})
+    for (double anticipation : {0.0, 0.4, 0.6, 0.8, 1.0, 1.2})
+      variants.emplace_back(anticipation, steering_latency);
+  std::vector<CornerResult> results;
+  for (const auto& [anticipation, steering_latency] : variants)
+  {
+    results.push_back(cornerRun(node_, anticipation, steering_latency));
+    const CornerResult& r = results.back();
+    RCLCPP_INFO(node_->get_logger(),
+                "CORNER anticipation %.1f s, steering_latency %.1f s: min speed %.3f m/s, monitor hold %.2f s, cut "
+                "%.2f s, corner time %.2f s, max cross-track %.3f m, braking %.2f m before the arc",
+                anticipation, steering_latency, r.min_speed, r.hold_time, r.cut_time, r.corner_time,
+                r.max_cross_track, r.brake_point);
+  }
+  for (const CornerResult& r : results)
+    ASSERT_GT(r.corner_time, 0.0);
+
+  // recommended anticipation_s 1.2 against 0, for each steering latency
+  for (std::size_t k = 0; k < variants.size(); ++k)
+  {
+    if (variants[k].first != 1.2)
+      continue;
+    const CornerResult& with = results[k];
+    const CornerResult& without = results[k - 5];  // same steering latency, anticipation 0
+    ASSERT_EQ(variants[k - 5].first, 0.0);
+    EXPECT_GT(without.hold_time, 0.8);  // the incident: the monitor holds the wheel for about a second
+    EXPECT_LT(with.hold_time + with.cut_time, 0.6 * (without.hold_time + without.cut_time));
+    EXPECT_GE(with.min_speed, without.min_speed - 0.005);
+    EXPECT_LT(with.corner_time, without.corner_time + 0.3);
+    EXPECT_GT(with.brake_point, without.brake_point + 0.5);  // brakes before it turns in
+    EXPECT_LT(with.max_cross_track, 0.25);
+  }
+}
+
 }  // namespace
