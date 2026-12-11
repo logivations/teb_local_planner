@@ -46,6 +46,7 @@
 #include <map>
 // g2o custom edges and vertices for the TEB planner
 #include <teb_local_planner/g2o_types/edge_velocity.h>
+#include <teb_local_planner/g2o_types/edge_field_speed_limit.h>
 #include <teb_local_planner/g2o_types/edge_velocity_obstacle_ratio.h>
 #include <teb_local_planner/g2o_types/edge_acceleration.h>
 #include <teb_local_planner/g2o_types/edge_kinematics.h>
@@ -145,6 +146,8 @@ void TebOptimalPlanner::registerG2OTypes()
   factory->registerType("EDGE_SHORTEST_PATH", std::make_shared<g2o::HyperGraphElementCreator<EdgeShortestPath>>());
   factory->registerType("EDGE_VELOCITY", std::make_shared<g2o::HyperGraphElementCreator<EdgeVelocity>>());
   factory->registerType("EDGE_VELOCITY_HOLONOMIC", std::make_shared<g2o::HyperGraphElementCreator<EdgeVelocityHolonomic>>());
+  factory->registerType("EDGE_FIELD_SPEED_LIMIT", std::make_shared<g2o::HyperGraphElementCreator<EdgeFieldSpeedLimit>>());
+  factory->registerType("EDGE_FIELD_SPEED_LIMIT_ANTICIPATION", std::make_shared<g2o::HyperGraphElementCreator<EdgeFieldSpeedLimitAnticipation>>());
   factory->registerType("EDGE_ACCELERATION", std::make_shared<g2o::HyperGraphElementCreator<EdgeAcceleration>>());
   factory->registerType("EDGE_ACCELERATION_START", std::make_shared<g2o::HyperGraphElementCreator<EdgeAccelerationStart>>());
   factory->registerType("EDGE_ACCELERATION_GOAL", std::make_shared<g2o::HyperGraphElementCreator<EdgeAccelerationGoal>>());
@@ -352,6 +355,8 @@ bool TebOptimalPlanner::buildGraph(double weight_multiplier)
   AddEdgesViaPoints();
   
   AddEdgesVelocity();
+
+  AddEdgesFieldSpeedLimit();
   
   AddEdgesAcceleration();
 
@@ -775,6 +780,53 @@ void TebOptimalPlanner::AddEdgesVelocity()
   }
 }
 
+void TebOptimalPlanner::AddEdgesFieldSpeedLimit()
+{
+  if (!cfg_->field_speed_limit.enabled || cfg_->optim.weight_field_speed_limit == 0)
+    return; // disabled (default) or weight equals zero: skip adding edges!
+
+  // car-like robot (steered drive wheel at wheelbase), non-holonomic only; TebConfig::checkParameters() reports why it is off
+  if (cfg_->robot.wheelbase == 0 || cfg_->robot.max_vel_y != 0 || !field_speed_limit::validate(cfg_->field_speed_limit))
+    return;
+
+  Eigen::Matrix<double,1,1> information;
+  information.fill(cfg_->optim.weight_field_speed_limit);
+
+  int n = teb_.sizePoses();
+  for (int i=0; i < n - 1; ++i)
+  {
+    EdgeFieldSpeedLimit* field_speed_edge = new EdgeFieldSpeedLimit;
+    field_speed_edge->setVertex(0,teb_.PoseVertex(i));
+    field_speed_edge->setVertex(1,teb_.PoseVertex(i+1));
+    field_speed_edge->setVertex(2,teb_.TimeDiffVertex(i));
+    field_speed_edge->setInformation(information);
+    field_speed_edge->setTebConfig(*cfg_);
+    optimizer_->addEdge(field_speed_edge);
+  }
+
+  // anticipation: the speed of segment i also against the steering of each segment j that starts within
+  // anticipation_s after segment i starts (window from the time differences when the graph is built)
+  const double anticipation = cfg_->field_speed_limit.anticipation_s;
+  if (anticipation <= 0.0)
+    return;
+  for (int i=0; i < n - 2; ++i)
+  {
+    double t_j = 0.0;  // start of segment j after the start of segment i
+    for (int j=i+1; j < n - 1; ++j)
+    {
+      t_j += teb_.TimeDiff(j-1);
+      if (t_j >= anticipation)
+        break;
+      EdgeFieldSpeedLimitAnticipation* anticipation_edge = new EdgeFieldSpeedLimitAnticipation;
+      anticipation_edge->setSegments(teb_.PoseVertex(i), teb_.PoseVertex(i+1), teb_.TimeDiffVertex(i),
+                                     teb_.PoseVertex(j), teb_.PoseVertex(j+1), teb_.TimeDiffVertex(j));
+      anticipation_edge->setInformation(information);
+      anticipation_edge->setTebConfig(*cfg_);
+      optimizer_->addEdge(anticipation_edge);
+    }
+  }
+}
+
 void TebOptimalPlanner::AddEdgesAcceleration()
 {
   if (cfg_->optim.weight_acc_lim_x==0  && cfg_->optim.weight_acc_lim_theta==0) 
@@ -1175,6 +1227,24 @@ bool TebOptimalPlanner::getVelocityCommand(double& vx, double& vy, double& omega
 	  
   // Get velocity from the first two configurations
   extractVelocity(teb_.Pose(0), teb_.Pose(look_ahead_poses), dt, vx, vy, omega);
+  return true;
+}
+
+bool TebOptimalPlanner::getPlannedVelocityAt(double t, double& vx, double& omega) const
+{
+  const int n = teb_.sizePoses();
+  if (n < 2 || !(t >= 0.0))
+    return false;
+  // segment i spans [t_i, t_i + TimeDiff(i)); beyond the end the last segment
+  int i = 0;
+  double t_end = teb_.TimeDiff(0);
+  while (i < n - 2 && t >= t_end)
+  {
+    ++i;
+    t_end += teb_.TimeDiff(i);
+  }
+  double vy;
+  extractVelocity(teb_.Pose(i), teb_.Pose(i + 1), teb_.TimeDiff(i), vx, vy, omega);
   return true;
 }
 

@@ -37,6 +37,7 @@
  *********************************************************************/
 
 #include "teb_local_planner/teb_local_planner_ros.h"
+#include "teb_local_planner/accel_feedforward.h"
 
 //#include <tf_conversions/tf_eigen.h>
 #include <boost/algorithm/string.hpp>
@@ -495,6 +496,11 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
   // Saturate velocity, if the optimization results violates the constraints (could be possible due to soft constraints).
   saturateVelocity(cmd_vel.twist.linear.x, cmd_vel.twist.linear.y, cmd_vel.twist.angular.z, max_velocity_x, cfg_->robot.max_vel_y,
                    max_vel_theta, max_velocity_x_backwards);
+
+  // Acceleration feed-forward: the drive follows a speed step with a slow first-order lag while it speeds
+  // up, so while the plan accelerates lead with its speed increase over control_accel_feedforward_s.
+  if (cfg_->robot.control_accel_feedforward_s > 0.0)
+    applyAccelFeedforward(cmd_vel.twist.linear.x, cmd_vel.twist.angular.z, max_velocity_x, max_vel_theta);
 
   // remember the command (as twist) for the latency compensation of the next cycles
   rememberOwnCommand(now.seconds(), cmd_vel.twist.linear.x, cmd_vel.twist.angular.z);
@@ -1241,7 +1247,38 @@ void TebLocalPlannerROS::updateLatencyPredictorParams()
   params.max_velocity_error = cfg_->robot.control_latency_max_velocity_error;
   params.min_speed = std::max(0.0, cfg_->robot.control_latency_min_speed);
   params.lag = std::max(0.0, cfg_->robot.control_lag_s);
+  params.accel_lag = std::max(0.0, cfg_->robot.control_accel_lag_s);
   latency_predictor_.setParams(params);
+}
+
+void TebLocalPlannerROS::applyAccelFeedforward(double& vx, double& omega, double max_vel_x, double max_vel_theta) const
+{
+  const double horizon = cfg_->robot.control_accel_feedforward_s;
+  if (vx < accel_feedforward::kMinSpeed)
+    return;
+
+  std::vector<accel_feedforward::PlannedSpeed> plan;
+  auto planned_velocity_at = [this](double t, double& v, double& w) { return planner_->getPlannedVelocityAt(t, v, w); };
+  if (!accel_feedforward::samplePlan(planned_velocity_at, horizon, plan))
+    return;
+
+  accel_feedforward::Limits limits;
+  limits.vmax = max_vel_x;
+  limits.max_omega = max_vel_theta;
+  const FieldSpeedLimitConfig& field = cfg_->field_speed_limit;
+  if (field.enabled && cfg_->robot.wheelbase != 0 && field_speed_limit::validate(field))
+  {
+    limits.field = &field;
+    limits.wheelbase = cfg_->robot.wheelbase;
+  }
+
+  const double vx_before = vx;
+  const double omega_before = omega;
+  // robot_vel_: the start velocity TEB planned from this cycle (predicted with the latency compensation)
+  if (accel_feedforward::apply(vx, omega, plan, robot_vel_.linear.x, limits))
+    RCLCPP_DEBUG(logger_, "TebLocalPlannerROS: accel feed-forward vx %.3f -> %.3f (omega %.3f -> %.3f; plan start %.3f, "
+                 "first segment %.3f, at %.2f s %.3f)",
+                 vx_before, vx, omega_before, omega, robot_vel_.linear.x, plan.front().v, horizon, plan.back().v);
 }
 
 void TebLocalPlannerROS::rememberOwnCommand(double t, double v, double omega)

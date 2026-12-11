@@ -45,6 +45,8 @@ while driving 4x larger command steps).
 |---|---|---|
 | `control_latency_s` | 0.0 | dead time [s] from a command to the drive's reaction (with `control_lag_s` 0: to the measured motion); 0 disables the compensation |
 | `control_lag_s` | 0.0 | time constant [s] of the drive's first-order speed response after the dead time; 0 = pure dead time |
+| `control_accel_lag_s` | 0.0 | time constant [s] of the first-order speed response while the drive speeds up in the same direction; 0 = `control_lag_s` |
+| `control_accel_feedforward_s` | 0.0 | acceleration feed-forward: while the plan accelerates, add the plan's speed increase over this look-ahead [s] (the drive's acceleration time constant) to its start speed; 0 = off (see below) |
 | `control_latency_executed_cmd_topic` | "" | TwistStamped topic of the commands the drive executes; empty = TEB's own commands. Read at startup |
 | `control_latency_min_speed` | 0.05 | no prediction while the measured speed and the newest command are below this [m/s] |
 | `steering_latency_s` | 0.0 | car-like steering model: dead time [s] from a command to the wheel angle |
@@ -62,6 +64,80 @@ not follow the commands (collision monitor stop, speed limits downstream of TEB,
 `control_latency_max_velocity_error`, at standstill (`control_latency_min_speed`), and, with a
 wheelbase, when the commands or the measured motion of the window change between forward and reverse
 at a wheel angle beyond 45 deg (the wheel turns to the other side before the drive moves).
+
+Drives that accelerate much slower than they brake (the tricycle's F2-A speed loop: ~1.2 s time
+constant while speeding up, kauf-amr3 2026-12-10) get `control_accel_lag_s`: the model speed follows
+the commands with it whenever the command is further from zero than the model speed in the same
+direction, and with `control_lag_s` otherwise. A measured speed that is still at the command of
+`control_latency_s + control_accel_lag_s` ago then also counts as following.
+
+### Acceleration feed-forward
+
+TEB commands the speed of the first plan segment, the speed the robot should have now. A drive that
+follows speed steps with a slow first-order lag while it accelerates reaches only a fraction of the
+planned acceleration (kauf-amr3: 0.18-0.19 m/s^2 against `acc_lim_x` 0.4). Raising `acc_lim_x` would
+make TEB plan accelerations and braking the robot cannot do. With `control_accel_feedforward_s > 0`
+the forward command leads instead: when the plan keeps accelerating (its speed does not drop within
+the next `control_accel_feedforward_s`), the command is raised to the plan's start speed plus the
+speed increase the plan has from its first segment to `control_accel_feedforward_s` (a first-order
+drive with time constant tau follows a ramp of acceleration a with the command v + tau * a, so set it
+to the drive's acceleration time constant). The increase is counted from the first segment, not from
+the start speed, because TEB's first segment already leads the start speed (~0.25 m/s in simulation;
+counting it again made the drive accelerate twice as hard as planned). Where the plan levels off
+within the look-ahead the increase ends at the plateau, which a first-order drive approaches without
+overshoot; where the plan slows down the command stays as planned. The raised speed is capped by `max_vel_x`
+(as reduced this cycle), `max_vel_theta` and, with `field_speed_limit.enabled`, the drive-wheel speed
+cap at the command's steering angle, and is never below the original command. The turn rate is scaled
+with the speed, so the steering angle stays the same. Only forward commands of at least 0.05 m/s are
+raised.
+
+Set `control_accel_lag_s` together with it (with `control_latency_s > 0`): otherwise the predictor
+expects the drive to reach the leading commands within `control_lag_s`, TEB plans from an inflated
+start speed and leads even further.
+
+## Field speed limit (Logivations)
+
+The tricycle AMRs (one steered drive wheel at `wheelbase` from base_link) have a collision monitor
+that caps the drive-wheel speed by steering angle, because the safety lidar fields only exist up to a
+certain wheel speed per steering angle bucket (e.g. 1.5 m/s straight, 0.49 m/s beyond 34 deg). Without
+knowing this, TEB plans sharp curves at speeds that the collision monitor then cuts hard. With
+`field_speed_limit.enabled` TEB adds a soft constraint (`EdgeFieldSpeedLimit`) on the wheel speed
+`sqrt(v^2 + (wheelbase*omega)^2)` against the cap at the steering angle `atan2(wheelbase*omega, |v|)`,
+so it slows down just enough before a curve and prefers a wider curve that stays in a faster bucket.
+
+The cap the optimizer sees is continuous: flat inside each bucket, then a linear ramp of width
+`field_speed_limit.ramp` that reaches the next (slower) cap at `edge - angle_margin`, where the
+collision monitor holds the steering when the speed is too high for the next bucket. It is never above
+the real step cap. Backward motion has a single cap for all angles. The constraint is only added for
+non-holonomic robots with `wheelbase != 0` and a valid ladder; an invalid ladder is reported as an error
+and the limit stays off.
+
+Anticipation (`field_speed_limit.anticipation_s > 0`): the drive follows the speed command late (dead
+time + lag) and the wheel turns at a limited rate, while the collision monitor checks the commanded
+steering against the *measured* drive-wheel speed. Capping each segment only by its own steering lets TEB
+brake and turn in at the same moment; the measured speed is then still above the cap of the new steering
+and the monitor holds the wheel at the bucket edge and cuts the speed (kauf-amr3 2026-12-11 06:17:47:
+wheel held at -8.9 deg at a measured 1.39 m/s against the 1.18 m/s cap of the 17 deg bucket, later cut
+to 0.66 m/s). With anticipation the speed `v_i` of each segment also has to fit the steering `delta_j`
+of every later segment that starts within `anticipation_s` after it (`EdgeFieldSpeedLimitAnticipation`,
+drive-wheel speed `|v_i| / cos(delta_j)` against the cap at `delta_j`, same weight), so TEB brakes
+before it turns in. The window is taken from the time differences when the graph is built (pairs fixed
+within one optimizer run), so it is time based, not a fixed number of segments. It has to cover the
+drive's speed delay (dead time + braking lag, ~0.5-0.8 s on the tricycle), which at `dt_ref` 0.4 means
+two to three segments: in the closed-loop corner test (`control_latency_test`, 62 deg corner entered at
+1.44 m/s with the drive, steering and collision monitor models) 0.6 s barely changes anything, 1.2 s
+cuts the time the monitor holds the steering from ~1.1 s to ~0.5 s at the same corner time.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `field_speed_limit.enabled` | false | add the wheel speed constraint (off: planner unchanged) |
+| `field_speed_limit.steering_edges` | [0.1745, 0.2967, 0.5934, 1.5708] | upper \|steering angle\| edge [rad] of each bucket, strictly increasing |
+| `field_speed_limit.wheel_speeds` | [1.479, 1.182, 0.984, 0.489] | forward wheel speed cap [m/s] of each bucket, same length, non-increasing |
+| `field_speed_limit.backward_wheel_speed` | 0.489 | wheel speed cap [m/s] when driving backward, all angles |
+| `field_speed_limit.angle_margin` | 0.02 | [rad] the slower cap applies from `edge - angle_margin` |
+| `field_speed_limit.ramp` | 0.03 | [rad] width of the ramp to the slower cap (each bucket must be at least this wide) |
+| `field_speed_limit.anticipation_s` | 0.0 | [s] the speed of a segment must also fit the steering of the segments that start within this time after it; 0 = off |
+| `weight_field_speed_limit` | 10.0 | optimization weight of the constraint |
 
 ## Citing the Software
 

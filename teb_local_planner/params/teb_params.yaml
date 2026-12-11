@@ -33,6 +33,12 @@ controller_server:
       control_latency_s: 0.0
       # first-order lag [s] of the drive after the dead time control_latency_s (0 = pure dead time)
       control_lag_s: 0.0
+      # first-order lag [s] while the drive speeds up in the same direction (0 = control_lag_s)
+      control_accel_lag_s: 0.0
+      # acceleration feed-forward [s]: while the plan accelerates, command its start speed plus its speed
+      # increase over this look-ahead (= the drive's acceleration time constant; set control_accel_lag_s
+      # with it); 0 = off
+      control_accel_feedforward_s: 0.0
       steering_latency_s: 0.0
       steering_rate_limit: 0.0
       control_latency_max_velocity_error: 0.3
@@ -88,6 +94,19 @@ controller_server:
       weight_dynamic_obstacle_inflation: 0.2
       weight_viapoint: 50.0
       weight_adapt_factor: 2.0
+      # Field speed limit (car-like, needs wheelbase): drive-wheel speed cap per |steering angle| of the
+      # collision monitor's safety fields; TEB slows down / widens curves to stay below it. Off by default.
+      weight_field_speed_limit: 10.0
+      field_speed_limit:
+        enabled: False
+        steering_edges: [0.1745, 0.2967, 0.5934, 1.5708] # [rad] upper |steering angle| edge of each bucket
+        wheel_speeds: [1.479, 1.182, 0.984, 0.489] # [m/s] forward wheel speed cap of each bucket
+        backward_wheel_speed: 0.489 # [m/s] all angles
+        angle_margin: 0.02 # [rad] the slower cap applies from edge - angle_margin
+        ramp: 0.03 # [rad] linear ramp to the slower cap, ending at edge - angle_margin
+        # [s] the speed of a segment must also fit the steering of the segments starting within this time
+        # after it (drive brakes and steers late, the collision monitor checks the measured speed); 0 = off
+        anticipation_s: 0.0
 
       # Homotopy Class Planner
 

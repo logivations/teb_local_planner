@@ -218,6 +218,12 @@ public:
    * @return \c true if command is valid, \c false otherwise
    */
   virtual bool getVelocityCommand(double& vx, double& vy, double& omega, int look_ahead_poses) const;
+
+  /**
+   * @brief Planned velocity at time t after the plan start (segment containing t, last segment beyond the end).
+   * @see PlannerInterface::getPlannedVelocityAt
+   */
+  virtual bool getPlannedVelocityAt(double t, double& vx, double& omega) const;
   
   
   /**
@@ -592,6 +598,18 @@ protected:
    * @see optimizeGraph
    */
   void AddEdgesVelocity();
+
+  /**
+   * @brief Add all edges (local cost functions) for limiting the drive-wheel speed by steering angle (car-like robots).
+   *
+   * Only if field_speed_limit.enabled, weight_field_speed_limit > 0, wheelbase != 0, max_vel_y == 0 and the ladder is valid.
+   * With field_speed_limit.anticipation_s > 0 also an EdgeFieldSpeedLimitAnticipation per segment i and each segment j
+   * that starts within anticipation_s after it (window from the time differences when the graph is built).
+   * @see EdgeFieldSpeedLimit, EdgeFieldSpeedLimitAnticipation
+   * @see buildGraph
+   * @see optimizeGraph
+   */
+  void AddEdgesFieldSpeedLimit();
   
   /**
    * @brief Add all edges (local cost functions) for limiting the translational and angular acceleration.
