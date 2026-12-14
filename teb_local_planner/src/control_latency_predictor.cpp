@@ -49,7 +49,7 @@ void ControlLatencyPredictor::addCommand(double t, double v, double omega)
   commands_.push_back({t, v, omega, impliedSteeringAngle(v, omega, previous_delta)});
 
   // keep the command in effect at the oldest time a prediction looks up
-  const double oldest = t - std::max(params_.latency, params_.steering_latency) - params_.max_command_gap;
+  const double oldest = t - std::max(params_.latency + params_.accel_lag, params_.steering_latency) - params_.max_command_gap;
   while (commands_.size() > 1 && commands_[1].t <= oldest)
     commands_.pop_front();
 }
@@ -112,16 +112,21 @@ bool ControlLatencyPredictor::predict(double t, const State& measured, State& pr
   // Forward/reverse change while steering (car-like model): the same turn rate in the other direction
   // needs the wheel on the other side (more than 90 deg away), the drive turns the wheel before it
   // moves, which the dead-time model does not describe. A straight reversal (wheel stays) is predicted.
-  if (wheelFlips(t, std::max(latency + params_.lag, params_.steering_latency), measured.v))
+  const double lag = params_.lag;
+  const double accel_lag = params_.accel_lag;
+  if (wheelFlips(t, std::max(latency + std::max(lag, accel_lag), params_.steering_latency), measured.v))
   {
     skip_reason_ = "wheel flips";
     return false;
   }
   // The measured speed should be the command sent one latency ago. If it is not, something else
   // decides how the robot moves (collision monitor, speed limits downstream, traction stuck).
-  const double lag = params_.lag;
-  const Command* in_effect = commandAt(t - latency - lag);
-  if (in_effect && std::fabs(measured.v - in_effect->v) > params_.max_velocity_error)
+  // With accel_lag the speed may also still be at the command of latency + accel_lag ago (the drive
+  // accelerates slowly towards a leading command).
+  auto follows = [&](const Command* c) {
+    return !c || std::fabs(measured.v - c->v) <= params_.max_velocity_error;
+  };
+  if (!follows(commandAt(t - latency - lag)) && (accel_lag <= 0.0 || !follows(commandAt(t - latency - accel_lag))))
   {
     skip_reason_ = "drive does not follow";
     return false;
@@ -160,21 +165,28 @@ bool ControlLatencyPredictor::predict(double t, const State& measured, State& pr
   double x = measured.x, y = measured.y, theta = measured.theta;
   double v = measured.v, omega = measured.omega;
   // first-order lag of the drive: the speed starts at the measured one and follows the commands
+  // (with accel_lag: slower while it speeds up in the same direction)
   const double lag_gain = lag > 0.0 ? 1.0 - std::exp(-h / lag) : 1.0;
+  const double accel_gain = accel_lag > 0.0 ? 1.0 - std::exp(-h / accel_lag) : lag_gain;
+  auto gain = [&](double target, double current) {
+    const bool speeds_up = std::fabs(target) > std::fabs(current) &&
+                           (target * current >= 0.0 || std::fabs(current) < kMinDirectionSpeed);
+    return speeds_up ? accel_gain : lag_gain;
+  };
   for (int i = 0; i < steps; ++i)
   {
     const double tau = (i + 0.5) * h;
     const double v_before = v;
-    if (lag > 0.0)
+    if (lag > 0.0 || accel_lag > 0.0)
     {
       double v_cmd, omega_cmd;
       velocityAt(tau, v_cmd, omega_cmd);
       const Command* c = commandAt(t + tau - latency);
-      v += (v_cmd - v) * lag_gain;
+      v += (v_cmd - v) * gain(v_cmd, v);
       if (c && std::fabs(c->v) >= kMinCurvatureSpeed)
         omega = v * c->omega / c->v;  // keep the commanded curvature
       else
-        omega += (omega_cmd - omega) * lag_gain;
+        omega += (omega_cmd - omega) * gain(omega_cmd, omega);
     }
     else
     {
@@ -196,7 +208,7 @@ bool ControlLatencyPredictor::predict(double t, const State& measured, State& pr
       omega = v * std::tan(delta) / wheelbase;
     }
     const double theta_mid = theta + 0.5 * omega * h;
-    const double v_mid = lag > 0.0 ? 0.5 * (v_before + v) : v;
+    const double v_mid = (lag > 0.0 || accel_lag > 0.0) ? 0.5 * (v_before + v) : v;
     x += v_mid * std::cos(theta_mid) * h;
     y += v_mid * std::sin(theta_mid) * h;
     theta += omega * h;
@@ -206,7 +218,7 @@ bool ControlLatencyPredictor::predict(double t, const State& measured, State& pr
   // newest command the drive received. With the lag: the speed rolled forward from the measured one,
   // in which the newest command has only a small share, so TEB's output is not fed back as its next
   // start velocity.
-  if (lag <= 0.0)
+  if (lag <= 0.0 && accel_lag <= 0.0)
     velocityAt(latency, v, omega);
   if (steering)
     omega = v * std::tan(delta) / wheelbase;

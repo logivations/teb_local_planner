@@ -143,6 +143,23 @@ public:
    * @return \c true if command is valid, \c false otherwise
    */
   virtual bool getVelocityCommand(double& vx, double& vy, double& omega, int look_ahead_poses) const = 0;
+
+  /**
+   * @brief Planned velocity of the current best trajectory at time t after the plan start.
+   *
+   * Velocity of the trajectory segment that contains t (the last segment if t is beyond the end).
+   * @param t time after the plan start [s], >= 0
+   * @param[out] vx translational velocity [m/s]
+   * @param[out] omega rotational velocity [rad/s]
+   * @return \c false if no trajectory is available (or the planner does not support it)
+   */
+  virtual bool getPlannedVelocityAt(double t, double& vx, double& omega) const
+  {
+    (void)t;
+    (void)vx;
+    (void)omega;
+    return false;
+  }
   
   //@}
   

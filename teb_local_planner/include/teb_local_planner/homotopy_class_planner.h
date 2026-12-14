@@ -200,6 +200,12 @@ public:
   virtual bool getVelocityCommand(double& vx, double& vy, double& omega, int look_ahead_poses) const;
 
   /**
+   * @brief Planned velocity of the best trajectory at time t after the plan start.
+   * @see PlannerInterface::getPlannedVelocityAt
+   */
+  virtual bool getPlannedVelocityAt(double t, double& vx, double& omega) const;
+
+  /**
    * @brief Access current best trajectory candidate (that relates to the "best" homotopy class).
    *
    * If no trajectory is available, the pointer will be empty.

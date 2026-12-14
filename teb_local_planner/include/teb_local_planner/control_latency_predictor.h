@@ -54,6 +54,14 @@ namespace teb_local_planner
  * is the speed the robot will have, not TEB's newest command. Pure dead time (lag = 0) starts the
  * plan with the newest command.
  *
+ * Optional slower lag while the drive speeds up (accel_lag > 0, used where the commanded speed is
+ * further from zero than the model speed in the same direction): the F2-A speed loop of the tricycle
+ * accelerates with a ~1.2 s time constant but brakes much faster (kauf-amr3 2026-12-10). Needed with
+ * the acceleration feed-forward (TebLocalPlannerROS, control_accel_feedforward_s), whose commands lead
+ * the speed while accelerating: with lag alone the model would reach them within lag and TEB would
+ * plan from an inflated start speed and lead even further. A leading command within the accel_lag
+ * expectation also does not count as "drive does not follow".
+ *
  * The plant may not follow TEB (collision monitor, speed limits downstream, traction stuck): if the
  * measured speed differs from the command sent one latency ago by more than max_velocity_error, the
  * prediction is skipped for that cycle and TEB plans from the measured state as without compensation.
@@ -74,6 +82,7 @@ public:
   {
     double latency = 0.0;  //!< [s] dead time command -> drive reacts (with lag = 0: -> measured motion); 0 disables the predictor
     double lag = 0.0;  //!< [s] time constant of the drive's first-order speed response after the dead time; 0 = none
+    double accel_lag = 0.0;  //!< [s] time constant while the drive speeds up (same direction); 0 = lag
     double steering_latency = 0.0;  //!< [s] dead time command -> wheel angle (steering model only)
     double steering_rate_limit = 0.0;  //!< [rad/s] wheel angle rate (steering model only), 0 = unlimited
     double wheelbase = 0.0;  //!< [m] steering model only; the model is off when <= 0
