@@ -78,6 +78,8 @@ void TebConfig::declareParameters(const nav2::LifecycleNode::SharedPtr nh, const
   declare_parameter_if_not_declared(nh, name + "." + "max_vel_y", rclcpp::ParameterValue(robot.max_vel_y));
   declare_parameter_if_not_declared(nh, name + "." + "max_vel_theta", rclcpp::ParameterValue(robot.max_vel_theta));
   declare_parameter_if_not_declared(nh, name + "." + "acc_lim_x", rclcpp::ParameterValue(robot.acc_lim_x));
+  declare_parameter_if_not_declared(nh, name + "." + "loaded_acc_lim_x", rclcpp::ParameterValue(robot.loaded_acc_lim_x));
+  declare_parameter_if_not_declared(nh, name + "." + "loaded_topic", rclcpp::ParameterValue(robot.loaded_topic));
   declare_parameter_if_not_declared(nh, name + "." + "acc_lim_y", rclcpp::ParameterValue(robot.acc_lim_y));
   declare_parameter_if_not_declared(nh, name + "." + "acc_lim_theta", rclcpp::ParameterValue(robot.acc_lim_theta));
   declare_parameter_if_not_declared(nh, name + "." + "min_turning_radius", rclcpp::ParameterValue(robot.min_turning_radius));
@@ -231,7 +233,10 @@ void TebConfig::loadRosParamFromNodeHandle(const nav2::LifecycleNode::SharedPtr 
   nh->get_parameter_or(name + "." + "max_vel_y", robot.base_max_vel_y, robot.base_max_vel_y);
   nh->get_parameter_or(name + "." + "max_vel_theta", robot.max_vel_theta, robot.max_vel_theta);
   nh->get_parameter_or(name + "." + "max_vel_theta", robot.base_max_vel_theta, robot.base_max_vel_theta);
-  nh->get_parameter_or(name + "." + "acc_lim_x", robot.acc_lim_x, robot.acc_lim_x);
+  nh->get_parameter_or(name + "." + "acc_lim_x", robot.base_acc_lim_x, robot.base_acc_lim_x);
+  nh->get_parameter_or(name + "." + "loaded_acc_lim_x", robot.loaded_acc_lim_x, robot.loaded_acc_lim_x);
+  nh->get_parameter_or(name + "." + "loaded_topic", robot.loaded_topic, robot.loaded_topic);
+  updateAccLimX();
   nh->get_parameter_or(name + "." + "acc_lim_y", robot.acc_lim_y, robot.acc_lim_y);
   nh->get_parameter_or(name + "." + "acc_lim_theta", robot.acc_lim_theta, robot.acc_lim_theta);
   nh->get_parameter_or(name + "." + "min_turning_radius", robot.min_turning_radius, robot.min_turning_radius);
@@ -533,7 +538,11 @@ rcl_interfaces::msg::SetParametersResult
         robot.max_vel_theta = parameter.as_double();
         robot.base_max_vel_theta = parameter.as_double();
       } else if (name == node_name + ".acc_lim_x") {
-        robot.acc_lim_x = parameter.as_double();
+        robot.base_acc_lim_x = parameter.as_double();
+        updateAccLimX();
+      } else if (name == node_name + ".loaded_acc_lim_x") {
+        robot.loaded_acc_lim_x = parameter.as_double();
+        updateAccLimX();
       } else if (name == node_name + ".acc_lim_y") {
         robot.acc_lim_y = parameter.as_double();
       } else if (name == node_name + ".acc_lim_theta") {

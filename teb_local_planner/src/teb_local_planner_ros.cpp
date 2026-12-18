@@ -201,6 +201,23 @@ void TebLocalPlannerROS::initialize(nav2::LifecycleNode::SharedPtr node)
                   executed_cmd_sub_->get_topic_name());
     }
 
+    // load state: plan with loaded_acc_lim_x while the robot carries a load
+    if (!cfg_->robot.loaded_topic.empty())
+    {
+      loaded_sub_ = node->create_subscription<std_msgs::msg::Bool>(
+          cfg_->robot.loaded_topic,
+          [this](const std_msgs::msg::Bool::ConstSharedPtr msg) {
+            std::lock_guard<std::mutex> cfg_lock(cfg_->configMutex());
+            const bool changed = msg->data != cfg_->robot.loaded;
+            cfg_->robot.loaded = msg->data;
+            cfg_->updateAccLimX();
+            if (changed)
+              RCLCPP_INFO(logger_, "%s: acc_lim_x %.2f m/s^2", msg->data ? "Loaded" : "Unloaded",
+                          cfg_->robot.acc_lim_x);
+          },
+          rclcpp::QoS(1).transient_local().reliable());
+    }
+
     // initialize failure detector
     //rclcpp::Node::SharedPtr nh_move_base("~");
     double controller_frequency = 5;

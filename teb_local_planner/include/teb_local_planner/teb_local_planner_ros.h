@@ -56,6 +56,7 @@
 // message types
 #include <nav_msgs/msg/path.hpp>
 #include <nav_msgs/msg/odometry.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 #include <visualization_msgs/msg/marker.hpp>
@@ -436,6 +437,7 @@ private:
   ControlLatencyPredictor latency_predictor_; //!< Predicts the start state of the plan over the control latency
   std::mutex latency_predictor_mutex_; //!< Locks latency_predictor_ (executed commands arrive on the executor thread)
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr executed_cmd_sub_; //!< Commands the drive executes (control_latency_executed_cmd_topic)
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr loaded_sub_; //!< Load state (loaded_topic): acc_lim_x -> loaded_acc_lim_x while loaded
   
   std::vector<geometry_msgs::msg::Point> footprint_spec_; //!< Store the footprint of the robot 
   double robot_inscribed_radius_; //!< The radius of the inscribed circle of the robot (collision possible)
