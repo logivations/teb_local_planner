@@ -924,6 +924,9 @@ void TebConfig::checkParameters() const
   
   if (robot.acc_lim_x <= optim.penalty_epsilon)
     RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: acc_lim_x <= penalty_epsilon. The resulting bound is negative. Undefined behavior... Change at least one of them!");
+
+  if (robot.loaded_acc_lim_x < 0.0 || (robot.loaded_acc_lim_x > 0.0 && robot.loaded_acc_lim_x <= optim.penalty_epsilon))
+    RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: loaded_acc_lim_x must be 0 (off) or above penalty_epsilon, otherwise the bound while loaded is negative. Undefined behavior...");
   
   if (robot.acc_lim_theta <= optim.penalty_epsilon)
     RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: acc_lim_theta <= penalty_epsilon. The resulting bound is negative. Undefined behavior... Change at least one of them!");

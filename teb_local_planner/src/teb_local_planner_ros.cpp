@@ -46,6 +46,7 @@
 
 // pluginlib macros
 #include <pluginlib/class_list_macros.hpp>
+#include <nav2_ros_common/qos_profiles.hpp>
 
 #include "g2o/core/sparse_optimizer.h"
 #include "g2o/core/block_solver.h"
@@ -208,14 +209,16 @@ void TebLocalPlannerROS::initialize(nav2::LifecycleNode::SharedPtr node)
           cfg_->robot.loaded_topic,
           [this](const std_msgs::msg::Bool::ConstSharedPtr msg) {
             std::lock_guard<std::mutex> cfg_lock(cfg_->configMutex());
-            const bool changed = msg->data != cfg_->robot.loaded;
+            if (msg->data == cfg_->robot.loaded)
+            {
+              return;
+            }
             cfg_->robot.loaded = msg->data;
             cfg_->updateAccLimX();
-            if (changed)
-              RCLCPP_INFO(logger_, "%s: acc_lim_x %.2f m/s^2", msg->data ? "Loaded" : "Unloaded",
-                          cfg_->robot.acc_lim_x);
+            RCLCPP_INFO(logger_, "%s: acc_lim_x %.2f m/s^2", msg->data ? "Loaded" : "Unloaded",
+                        cfg_->robot.acc_lim_x);
           },
-          rclcpp::QoS(1).transient_local().reliable());
+          nav2::qos::LatchedSubscriptionQoS(1));
     }
 
     // initialize failure detector
