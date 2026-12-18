@@ -40,7 +40,10 @@
 #define TEB_CONFIG_H_
 
 #include <nav2_ros_common/lifecycle_node.hpp>
+#include <algorithm>
 #include <memory>
+#include <mutex>
+#include <string>
 #include <rclcpp/rclcpp.hpp>
 #include <Eigen/Core>
 #include <Eigen/StdVector>
@@ -111,7 +114,11 @@ public:
     double max_vel_x_backwards; //!< Maximum translational velocity of the robot for driving backwards
     double max_vel_y; //!< Maximum strafing velocity of the robot (should be zero for non-holonomic robots!)
     double max_vel_theta; //!< Maximum angular velocity of the robot
-    double acc_lim_x; //!< Maximum translational acceleration of the robot
+    double acc_lim_x; //!< Maximum translational acceleration of the robot (in force: base_acc_lim_x, lowered to loaded_acc_lim_x while loaded)
+    double base_acc_lim_x; //!< Configured acc_lim_x
+    double loaded_acc_lim_x; //!< acc_lim_x while the robot carries a load (loaded_topic); 0 = no change
+    std::string loaded_topic; //!< Latched std_msgs/Bool: true while the robot carries a load; empty = off. Read at startup.
+    bool loaded = false; //!< Last state on loaded_topic
     double acc_lim_y; //!< Maximum strafing acceleration of the robot
     double acc_lim_theta; //!< Maximum angular acceleration of the robot
     double min_turning_radius; //!< Minimum turning radius of a carlike robot (diff-drive robot: zero); applied to left turns when min_turning_radius_right is non-zero, otherwise to both directions
@@ -306,6 +313,9 @@ public:
     robot.base_max_vel_y = robot.max_vel_y;
     robot.base_max_vel_theta = robot.max_vel_theta;
     robot.acc_lim_x = 0.5;
+    robot.base_acc_lim_x = robot.acc_lim_x;
+    robot.loaded_acc_lim_x = 0.0;
+    robot.loaded_topic = "";
     robot.acc_lim_y = 0.5;
     robot.acc_lim_theta = 0.5;
     robot.min_turning_radius = 0;
@@ -461,6 +471,16 @@ public:
    */
   void checkDeprecated(const nav2::LifecycleNode::SharedPtr nh, const std::string name) const;
   
+  /**
+   * @brief Set robot.acc_lim_x from base_acc_lim_x, loaded_acc_lim_x and the load state. Call with
+   * configMutex() held.
+   */
+  void updateAccLimX()
+  {
+    robot.acc_lim_x = (robot.loaded && robot.loaded_acc_lim_x > 0.0) ?
+      std::min(robot.base_acc_lim_x, robot.loaded_acc_lim_x) : robot.base_acc_lim_x;
+  }
+
   /**
    * @brief Return the internal config mutex
    */

@@ -46,6 +46,7 @@
 
 // pluginlib macros
 #include <pluginlib/class_list_macros.hpp>
+#include <nav2_ros_common/qos_profiles.hpp>
 
 #include "g2o/core/sparse_optimizer.h"
 #include "g2o/core/block_solver.h"
@@ -199,6 +200,25 @@ void TebLocalPlannerROS::initialize(nav2::LifecycleNode::SharedPtr node)
           std::bind(&TebLocalPlannerROS::executedCmdCB, this, std::placeholders::_1), executed_cmd_options);
       RCLCPP_INFO(logger_, "Control latency compensation predicts with the executed commands on %s.",
                   executed_cmd_sub_->get_topic_name());
+    }
+
+    // load state: plan with loaded_acc_lim_x while the robot carries a load
+    if (!cfg_->robot.loaded_topic.empty())
+    {
+      loaded_sub_ = node->create_subscription<std_msgs::msg::Bool>(
+          cfg_->robot.loaded_topic,
+          [this](const std_msgs::msg::Bool::ConstSharedPtr msg) {
+            std::lock_guard<std::mutex> cfg_lock(cfg_->configMutex());
+            if (msg->data == cfg_->robot.loaded)
+            {
+              return;
+            }
+            cfg_->robot.loaded = msg->data;
+            cfg_->updateAccLimX();
+            RCLCPP_INFO(logger_, "%s: acc_lim_x %.2f m/s^2", msg->data ? "Loaded" : "Unloaded",
+                        cfg_->robot.acc_lim_x);
+          },
+          nav2::qos::LatchedSubscriptionQoS(1));
     }
 
     // initialize failure detector

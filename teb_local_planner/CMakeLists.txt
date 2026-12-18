@@ -160,6 +160,10 @@ if(BUILD_TESTING)
   ament_add_gtest(field_speed_limit_test test/field_speed_limit_test.cpp)
   # header-only acceleration feed-forward decision (accel_feedforward.h), no ROS / g2o needed
   ament_add_gtest(accel_feedforward_test test/accel_feedforward_test.cpp)
+  # acc_lim_x while loaded (TebConfig::updateAccLimX)
+  ament_add_gtest(loaded_acc_limit_test test/loaded_acc_limit_test.cpp)
+  target_link_libraries(loaded_acc_limit_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
+  ament_target_dependencies(loaded_acc_limit_test ${ament_dependencies})
   #ament_add_gtest(homotopy_class_planner_test
   #    test/homotopy_class_planner_test.cpp
   #)
