@@ -56,6 +56,10 @@
 #include "g2o/core/factory.h"
 #include "g2o/core/optimization_algorithm_gauss_newton.h"
 #include "g2o/core/optimization_algorithm_levenberg.h"
+#include "teb_local_planner/teb_levenberg.h"
+#include "teb_local_planner/linear_solver_teb.h"
+#include "teb_local_planner/teb_block_solver.h"
+#include "teb_local_planner/teb_sparse_optimizer.h"
 #include "g2o/solvers/csparse/linear_solver_csparse.h"
 #include "g2o/solvers/cholmod/linear_solver_cholmod.h"
 
@@ -86,11 +90,13 @@
 namespace teb_local_planner
 {
 
-//! Typedef for the block solver utilized for optimization
-typedef g2o::BlockSolverX TEBBlockSolver;
+//! Typedef for the block solver utilized for optimization: g2o::BlockSolverX that keeps the Hessian blocks while the
+//! structure of the graph stays the same
+typedef TebBlockSolver TEBBlockSolver;
 
-//! Typedef for the linear solver utilized for optimization
-typedef g2o::LinearSolverCSparse<TEBBlockSolver::PoseMatrixType> TEBLinearSolver;
+//! Typedef for the linear solver utilized for optimization: g2o::LinearSolverCSparse with block ordering, with the
+//! work that depends only on the sparsity pattern done once per pattern (same results)
+typedef LinearSolverTeb TEBLinearSolver;
 //typedef g2o::LinearSolverCholmod<TEBBlockSolver::PoseMatrixType> TEBLinearSolver;
 
 //! Typedef for a container storing via-points
@@ -732,6 +738,10 @@ protected:
   TimedElasticBand teb_; //!< Actual trajectory object
   RobotFootprintModelPtr robot_model_; //!< Robot model
   std::shared_ptr<g2o::SparseOptimizer> optimizer_; //!< g2o optimizer for trajectory optimization
+  TebLevenberg* levenberg_{nullptr}; //!< optimization algorithm of optimizer_ (owned by it)
+  //! chi2 the divergence check reads: g2o's batch statistics of the last optimizer run (see hasDiverged())
+  bool has_batch_chi2_{false};
+  double batch_chi2_{0.0};
   std::pair<bool, geometry_msgs::msg::Twist> vel_start_; //!< Store the initial velocity at the start pose
   std::pair<bool, geometry_msgs::msg::Twist> vel_goal_; //!< Store the final velocity at the goal pose
 

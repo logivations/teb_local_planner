@@ -49,14 +49,15 @@ Each controller gets the stretches it drove: `extract_scenario.py --window` with
 (`behavior_tree_log` of `navigate_with_replanning_v2.xml`: node "use fast TEB" = LaneFollowPath, "use TEB" =
 GeneralFollowPath; every TEB controller publishes the same topics).
 
-On amr4 (Jetson AGX Xavier, stack running, robot standing):
+On amr4 (Jetson AGX Xavier, stack running, robot standing). "Cost functions" = bounded distance, Jacobian out
+of reach, fixed-size edges, kept cos / sin; "+ g2o" = on top of that the g2o machinery without repeated work:
 
-| drive | controller | cycles | before | after | |
-| --- | --- | --- | --- | --- | --- |
-| Kaufland kauf-amr3 2026-12-18 07:03 UTC, W2MO paths up to 1.5 m/s | LaneFollowPath | 2823 | 15.0 / 26.0 / 42.7 | 5.9 / 8.1 / 13.6 | 2.6x |
-| Kaufland kauf-amr3 2026-12-18 07:27 UTC | GeneralFollowPath | 1401 | 35.1 / 58.8 / 108.1 | 10.2 / 16.7 / 31.6 | 3.4x |
-| Brummer amr24 2026-12-18 06:52 UTC, up to 10 obstacle outlines | GeneralFollowPath | 3304 | 32.8 / 74.8 / 136.6 | 10.4 / 21.3 / 48.1 | 3.2x |
-| test hall amr4 2026-12-19 13:39, manoeuvres between pallets | GeneralFollowPath | 1611 | 74.6 / 123.7 / 154.4 | 18.1 / 30.3 / 39.2 | 4.1x |
+| drive | controller | cycles | before | cost functions | + g2o | |
+| --- | --- | --- | --- | --- | --- | --- |
+| Kaufland kauf-amr3 2026-12-18 07:03 UTC, W2MO paths up to 1.5 m/s | LaneFollowPath | 2823 | 15.0 / 26.0 / 42.7 | 5.9 / 8.1 / 13.6 | 4.5 / 6.4 / 10.9 | 3.4x |
+| Kaufland kauf-amr3 2026-12-18 07:27 UTC | GeneralFollowPath | 1401 | 35.1 / 58.8 / 108.1 | 10.2 / 16.7 / 31.6 | not measured | 3.4x |
+| Brummer amr24 2026-12-18 06:52 UTC, up to 10 obstacle outlines | GeneralFollowPath | 3304 | 32.8 / 74.8 / 136.6 | 10.4 / 21.3 / 48.1 | 8.1 / 16.5 / 41.0 | 4.1x |
+| test hall amr4 2026-12-19 13:39, manoeuvres between pallets | GeneralFollowPath | 1611 | 74.6 / 123.7 / 154.4 | 18.1 / 30.3 / 39.2 | 14.8 / 25.1 / 33.6 | 5.0x |
 
 On the preview host (Ryzen 9 7950X3D):
 
@@ -80,7 +81,8 @@ On the preview host (Ryzen 9 7950X3D):
 | test hall amr4 | FoilDriving | 1611 | 8.89 / 17.26 / 21.90 | 2.42 / 4.50 / 6.46 | 3.7x |
 
 The last six rows replay a drive with the parameters of a controller that did not drive it: same inputs, other
-weights, footprint and limits.
+weights, footprint and limits. The table is the state with the cost function measures; the g2o measures take
+another 1.25-1.37x off the rows measured with them (12 of the 16, same commands).
 
 ## Comparing the commands of two builds
 
@@ -94,3 +96,10 @@ differences: the baseline built for x86-64 and for aarch64 already differs in al
 revisions differ by as much. To compare commands on a robot, build both with
 `--cmake-args -DCMAKE_CXX_FLAGS=-ffp-contract=off` (amr4: identical in all cycles of the four drives above; the
 times with and without the flag differ by about 2 %).
+
+That flag reaches TEB only. Code that restates library arithmetic (`linear_solver_teb.cpp`: the Cholesky of
+libg2o / CSparse, `teb_levenberg.cpp`) has to be compiled as the libraries on the robot are, with contraction,
+to be compared with a build that still calls them: add
+`set_source_files_properties(src/linear_solver_teb.cpp src/teb_levenberg.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=fast)`
+for the comparison. amr4: identical in all 7738 cycles of three drives that way, 40 of 2823 in lane following
+without it.
