@@ -395,9 +395,11 @@ TEST_F(ControlLatencyTest, standstillManeuverDoesNotChurn)
                 name, r.direction_flips, r.wheel_flips, r.max_start_offset, r.time_to_goal);
 
   ASSERT_GT(plain.time_to_goal, 0.0);
-  // the incident: the plan starts far from the standing robot, the wheel demand flips, the goal takes long
+  // the incident: the plan starts far from the standing robot and the goal takes long. (How often the
+  // direction flips on the way is not asserted: the wheel-flip gate also acts on TEB's own commands and
+  // leaves one flip here; it left one or three while it picked its window by the addresses of the queue's
+  // elements, see wheelFlipGateSeesTheWindowAcrossTheBlocksOfTheCommandQueue.)
   EXPECT_GT(own.max_start_offset, 0.1);
-  EXPECT_GE(own.direction_flips, 2);
   EXPECT_TRUE(own.time_to_goal < 0.0 || own.time_to_goal > plain.time_to_goal + 4.0);
 
   EXPECT_LT(executed.max_start_offset, 0.05);
@@ -591,6 +593,46 @@ TEST(ControlLatencyPredictor, plantNotFollowingFallsBackToTheMeasuredState)
   ASSERT_TRUE(predictor.predict(1.0, following, start));
   EXPECT_NEAR(start.x, 0.5 * 0.45, 1e-6);
   EXPECT_NEAR(start.v, 0.5, 1e-9);
+}
+
+// The wheel-flip gate looks at the commands of the last window (latency). They sit in a std::deque, whose
+// blocks (16 commands each) lie wherever the allocator puts them: here each new block lands below the
+// one before, as it does after same-sized memory was freed. Told apart by element address, the commands
+// of the newest block are not part of the window: the reversal with the wheel turned in goes unnoticed and
+// the prediction rolls the pose forward through it (the gate's verdict then depends on the heap, which made
+// standstillManeuverDoesNotChurn count 1 or 3 direction flips depending on the tests run before it).
+TEST(ControlLatencyPredictor, wheelFlipGateSeesTheWindowAcrossTheBlocksOfTheCommandQueue)
+{
+  ControlLatencyPredictor predictor;  // allocates the first block of its queue
+  ControlLatencyPredictor::Params params;
+  params.latency = 0.4;
+  params.steering_latency = kSteeringDeadTime;
+  params.steering_rate_limit = kWheelRate;
+  params.wheelbase = kWheelbase;
+  predictor.setParams(params);
+
+  // free blocks of the queue's block size, lowest address first: the allocator hands out the one freed
+  // last, so the queue's next blocks come at falling addresses
+  std::vector<void*> blocks;
+  for (int i = 0; i < 7; ++i)
+    blocks.push_back(::operator new(512));
+  std::sort(blocks.begin(), blocks.end());
+  for (void* block : blocks)
+    ::operator delete(block);
+
+  // forward in a left turn (wheel at 51 deg) up to the end of the second block, then three commands in
+  // reverse with the same turn rate, which are the first ones of the third block
+  for (int k = 0; k < 32; ++k)
+    predictor.addCommand(k * kControlPeriod, 0.3, 0.3);
+  for (int k = 32; k < 35; ++k)
+    predictor.addCommand(k * kControlPeriod, -0.3, 0.3);
+
+  ControlLatencyPredictor::State rolling_forward;
+  rolling_forward.v = 0.3;
+  rolling_forward.omega = 0.3;
+  ControlLatencyPredictor::State start;
+  EXPECT_FALSE(predictor.predict(34 * kControlPeriod, rolling_forward, start));
+  EXPECT_STREQ(predictor.skipReason(), "wheel flips");
 }
 
 // Steering model: a turn commanded just now has not reached the wheel within the window (dead time),
