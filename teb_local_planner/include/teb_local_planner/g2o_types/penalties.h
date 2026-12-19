@@ -97,6 +97,28 @@ inline double penaltyBoundToInterval(const double& var,const double& a, const do
 
 
 /**
+ * @brief Translational acceleration penalty with a separate braking bound.
+ *
+ * While the speed magnitude grows (acceleration with the sign of the mean velocity) \c acc is
+ * bounded by \c acc_lim, while it shrinks (braking, forward or backward) by \c dec_lim. With
+ * dec_lim == acc_lim this is penaltyBoundToInterval(acc, acc_lim, epsilon).
+ * @param acc translational acceleration
+ * @param v_mean mean signed velocity over the interval of \c acc (its sign is the direction of travel)
+ * @param acc_lim bound while speeding up
+ * @param dec_lim bound while braking
+ * @param epsilon safety margin (move bounds inwards)
+ * @return Penalty / cost value that is nonzero if the constraint is not satisfied
+ */
+inline double penaltyBoundAccelerationX(double acc, double v_mean, double acc_lim, double dec_lim,
+                                        double epsilon)
+{
+  if (v_mean >= 0.)
+    return penaltyBoundToInterval(acc, -dec_lim, acc_lim, epsilon);
+  return penaltyBoundToInterval(acc, -acc_lim, dec_lim, epsilon);
+}
+
+
+/**
  * @brief Linear penalty function for bounding \c var from below: \f$ a < var \f$
  * @param var The scalar that should be bounded
  * @param a lower bound

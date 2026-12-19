@@ -95,6 +95,17 @@ Set `control_accel_lag_s` together with it (with `control_latency_s > 0`): other
 expects the drive to reach the leading commands within `control_lag_s`, TEB plans from an inflated
 start speed and leads even further.
 
+## Separate braking limit (Logivations)
+
+Upstream TEB bounds speeding up and braking with the same `acc_lim_x`. A drive that may accelerate
+hard from standstill then also plans equally hard braking into every goal. `dec_lim_x` bounds the
+translational acceleration while the speed magnitude decreases (braking forward or backward,
+including the last segment into the goal; `penaltyBoundAccelerationX` in `penalties.h`, used by all
+acceleration edges, via `TebConfig::decLimX()`). `0` (default) brakes with `acc_lim_x`, as upstream. While loaded
+(`loaded_topic`), braking is capped by `loaded_acc_lim_x` as well: the bound in force is
+`min(dec_lim_x, loaded_acc_lim_x)`. It only shapes the planned profile: a velocity smoother or
+collision monitor after TEB still brakes as hard as it is allowed to.
+
 ## Field speed limit (Logivations)
 
 The tricycle AMRs (one steered drive wheel at `wheelbase` from base_link) have a collision monitor
