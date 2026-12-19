@@ -41,12 +41,24 @@ while the robot stands without a goal. The run takes one core.
 
 ## Reference: amr4 drive of 2026-12-19, GeneralFollowPath
 
-1611 cycles of a 107 s drive (up to 25 band poses, 2-6 obstacle polygons with 25-84 vertices in total).
+1611 cycles of a 107 s drive (up to 25 band poses, 2-6 obstacle polygons with 25-84 vertices in total). The
+controller runs at 20 Hz: 50 ms per cycle.
 
-| CPU | before | after | commands |
+| CPU | lv/main at #52 | with the obstacle distance shortcuts and fixed-size edges | |
 | --- | --- | --- | --- |
-| preview host (Ryzen 9 7950X3D) | mean 11.3 ms, p90 18.9 ms, max 23.3 ms | mean 3.2 ms, p90 5.3 ms, max 6.5 ms | identical in all cycles |
-| amr4 (Jetson AGX Xavier, 4 cores online, stack running) | mean 73 ms, p50 96 ms, p90 123 ms, max 157 ms | not measured yet | |
+| preview host (Ryzen 9 7950X3D) | mean 11.3 ms, p90 18.8 ms, max 23.3 ms | mean 3.2 ms, p90 5.2 ms, max 6.4 ms | 3.6x |
+| amr4 (Jetson AGX Xavier, stack running, robot standing) | mean 75 ms, p50 99 ms, p90 127 ms, max 162 ms | mean 22 ms, p50 29 ms, p90 37 ms, max 46 ms | 3.4x |
 
-"Before" is lv/main at #50, "after" the obstacle distance shortcuts and fixed-size edges (see the main README,
-"Compute time of the control cycle"). The controller runs at 20 Hz: 50 ms per cycle.
+What they are and why: main README, "Compute time of the control cycle".
+
+## Comparing the commands of two builds
+
+On x86-64 two builds that compute the same thing give the same commands to the last bit (the series above: all
+1611 cycles, four parameter sets, two drives).
+
+On aarch64 the compiler fuses `a*b+c` into one instruction and rounds once instead of twice, and it does so
+differently when the same formula is inlined into other code. The optimization amplifies such last-bit
+differences: the baseline built for x86-64 and for aarch64 already differs in all but 14 of the 1611 cycles
+(|dv| median 0.007, p90 0.07, max 0.45 m/s in this open-loop replay), and two aarch64 builds of different
+revisions differ by as much. To compare commands on a robot, build both with
+`--cmake-args -DCMAKE_CXX_FLAGS=-ffp-contract=off` (amr4: identical in all 1611 cycles, the times above).

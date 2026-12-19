@@ -156,9 +156,11 @@ Nearly all of a control cycle is the g2o optimization (`no_outer_iterations` x `
 Levenberg-Marquardt steps), and most of that was the distance between the footprint polygon and the
 obstacle polygons: g2o differentiates the obstacle penalties numerically, so every obstacle edge
 asks for seven distances per step. On an AMR's Jetson a cycle of a normal drive took longer than the
-50 ms of the 20 Hz control loop (amr4, 2026-12-19: mean 73 ms, median 96 ms).
+50 ms of the 20 Hz control loop (amr4, 2026-12-19: mean 75 ms, median 99 ms; 22 ms and 29 ms with
+the measures below).
 
-What keeps it short, without changing a single command (`teb_local_planner/benchmark/README.md`):
+What keeps it short without changing what is computed (same commands to the last bit, see
+`teb_local_planner/benchmark/README.md`):
 
 - **Bounded distance.** The obstacle penalties are zero from `inflation_dist` (and
   `min_obstacle_dist + penalty_epsilon`) on, so they ask for the distance "exact below that bound"

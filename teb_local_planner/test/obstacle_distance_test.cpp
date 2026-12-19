@@ -25,6 +25,11 @@ namespace
 
 using teb_local_planner::Point2dContainer;
 
+// The pruned distance is the minimum of the same point to segment distances as the definition below. Built
+// without fused multiply-adds (x86-64) the two are equal to the last bit; where the compiler contracts
+// a*b+c (aarch64) it may do so differently in the two places.
+constexpr double kRounding = 1e-12;
+
 // The definition of the polygon distance: the smallest distance over all pairs of edges.
 double pairwiseEdgeDistance(const Point2dContainer& a, const Point2dContainer& b)
 {
@@ -77,8 +82,7 @@ TEST(PolygonDistance, prunedDistanceIsThePairwiseEdgeDistance)
     const Point2dContainer obstacle = randomObstacle(rng);
     const double expected = pairwiseEdgeDistance(robot, obstacle);
     (expected > 0 ? apart : touching)++;
-    // the same minimum of the same point to segment distances: equal to the last bit
-    ASSERT_EQ(teb_local_planner::distance_polygon_to_polygon_2d(robot, obstacle), expected) << "scene " << i;
+    ASSERT_NEAR(teb_local_planner::distance_polygon_to_polygon_2d(robot, obstacle), expected, kRounding) << "scene " << i;
   }
   // the scenes cover both outcomes
   EXPECT_GT(apart, 1000);
@@ -106,12 +110,12 @@ TEST(PolygonDistance, boundedDistanceIsExactBelowTheBound)
     if (expected < max_dist)
     {
       ++below;
-      ASSERT_EQ(dist, expected) << "scene " << i;
+      ASSERT_NEAR(dist, expected, kRounding) << "scene " << i;
     }
     else
     {
       ++beyond;
-      ASSERT_GE(dist, max_dist) << "scene " << i;
+      ASSERT_GE(dist, max_dist - kRounding) << "scene " << i;
     }
   }
   EXPECT_GT(below, 1000);
@@ -141,12 +145,12 @@ TEST(PolygonDistance, footprintModelDistanceIsExactBelowTheBound)
     if (expected < max_dist)
     {
       ++below;
-      ASSERT_EQ(dist, expected) << "scene " << i;
+      ASSERT_NEAR(dist, expected, kRounding) << "scene " << i;
     }
     else
     {
       ++beyond;
-      ASSERT_GE(dist, max_dist) << "scene " << i;
+      ASSERT_GE(dist, max_dist - kRounding) << "scene " << i;
     }
   }
   EXPECT_GT(below, 1000);
