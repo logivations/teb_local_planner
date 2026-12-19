@@ -78,6 +78,7 @@ add_library(teb_local_planner SHARED
    src/teb_levenberg.cpp
    src/linear_solver_teb.cpp
    src/teb_block_solver.cpp
+   src/teb_sparse_optimizer.cpp
    src/obstacles.cpp
    src/visualization.cpp
    src/recovery_behaviors.cpp

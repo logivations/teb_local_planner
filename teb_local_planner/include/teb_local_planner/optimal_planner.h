@@ -59,6 +59,7 @@
 #include "teb_local_planner/teb_levenberg.h"
 #include "teb_local_planner/linear_solver_teb.h"
 #include "teb_local_planner/teb_block_solver.h"
+#include "teb_local_planner/teb_sparse_optimizer.h"
 #include "g2o/solvers/csparse/linear_solver_csparse.h"
 #include "g2o/solvers/cholmod/linear_solver_cholmod.h"
 

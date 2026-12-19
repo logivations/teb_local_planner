@@ -176,7 +176,7 @@ std::shared_ptr<g2o::SparseOptimizer> TebOptimalPlanner::initOptimizer()
   std::call_once(flag, [this](){this->registerG2OTypes();});
 
   // allocating the optimizer
-  std::shared_ptr<g2o::SparseOptimizer> optimizer = std::make_shared<g2o::SparseOptimizer>();
+  std::shared_ptr<g2o::SparseOptimizer> optimizer = std::make_shared<TebSparseOptimizer>();
   auto linearSolver = std::make_unique<TEBLinearSolver>(); // see typedef in optimization.h
   linearSolver->setBlockOrdering(true);
   auto blockSolver = std::make_unique<TEBBlockSolver>(std::move(linearSolver));
