@@ -23,10 +23,11 @@ g2o::OptimizationAlgorithm::SolverResult TebLevenberg::solve(int iteration, bool
     }
   }
 
-  if (iteration == 0)
+  if (iteration == 0 || errors_stale_)
   {
     _optimizer->computeActiveErrors();
     chi2_ = _optimizer->activeRobustChi2();
+    errors_stale_ = false;
   }
   // else: the edges hold the errors of the current estimate since the last solve()
   double currentChi = chi2_;
@@ -89,10 +90,15 @@ g2o::OptimizationAlgorithm::SolverResult TebLevenberg::solve(int iteration, bool
     qmax++;
   } while (rho < 0 && qmax < _maxTrialsAfterFailure->value() && !_optimizer->terminate());
 
-  // the edges hold the errors of the rejected step: evaluate them for the restored estimate again,
-  // its chi2 is still currentChi (the estimate is the one of the start of this iteration)
+  // the edges hold the errors of the rejected step; the restored estimate is the one of the start of
+  // this iteration, its chi2 is still currentChi
   if (!accepted)
-    _optimizer->computeActiveErrors();
+  {
+    if (keep_errors_current_)
+      _optimizer->computeActiveErrors();
+    else
+      errors_stale_ = true;
+  }
   chi2_ = currentChi;
 
   if (qmax == _maxTrialsAfterFailure->value() || rho == 0 || !std::isfinite(_currentLambda))

@@ -16,11 +16,13 @@ namespace teb_local_planner
  * start of every iteration, although the last iteration ended with the errors of the current
  * estimate (an accepted step is evaluated after the update, a rejected one is undone), and
  * SparseOptimizer::optimize() evaluates them a third time per iteration for its batch statistics.
- * Here the errors are evaluated at the start of the first iteration only; after an iteration that
- * ends with a rejected step they are evaluated again for the restored estimate, so that the edges
- * always hold the errors of the current estimate when solve() returns. chi2() is the chi2 of that
- * estimate, the value g2o's batch statistics record for the iteration (use it instead of them, see
- * TebOptimalPlanner::hasDiverged()).
+ * Here the errors are evaluated at the start of the first iteration only. After an iteration that
+ * ends with a rejected step the edges hold the errors of the rejected step: with
+ * setKeepErrorsCurrent(true) (what g2o's batch statistics or verbose output do) they are evaluated
+ * again for the restored estimate right away, otherwise at the start of the next iteration (as g2o
+ * does; computeCurrentCost() reads what the edges hold after the last one). chi2() is the chi2 of
+ * the current estimate, the value g2o's batch statistics record for the iteration (use it instead
+ * of them, see TebOptimalPlanner::hasDiverged()).
  */
 class TebLevenberg : public g2o::OptimizationAlgorithmLevenberg
 {
@@ -32,8 +34,13 @@ public:
   //! chi2 of the current estimate after the last solve()
   double chi2() const { return chi2_; }
 
+  //! evaluate the errors of the restored estimate after a rejected step at the end of solve()
+  void setKeepErrorsCurrent(bool keep) { keep_errors_current_ = keep; }
+
 private:
   double chi2_{0.0};
+  bool keep_errors_current_{true};
+  bool errors_stale_{false};  //!< the edges hold the errors of a rejected step
 };
 
 } // namespace teb_local_planner

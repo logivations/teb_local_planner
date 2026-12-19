@@ -411,6 +411,8 @@ bool TebOptimalPlanner::optimizeGraph(int no_iterations,bool clear_after)
   }
   
   optimizer_->setVerbose(cfg_->optim.optimization_verbose);
+  // g2o evaluates the errors after every iteration for its batch statistics and its verbose output
+  levenberg_->setKeepErrorsCurrent(cfg_->recovery.divergence_detection_enable || cfg_->optim.optimization_verbose);
   {
     TEB_PROFILE_SCOPE("optimize.initialize");
     optimizer_->initializeOptimization();
