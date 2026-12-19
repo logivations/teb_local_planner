@@ -51,6 +51,10 @@
 
 #include "teb_local_planner/pose_se2.h"
 
+#include <cmath>
+#include <cstring>
+#include <limits>
+
 namespace teb_local_planner
 {
 
@@ -221,6 +225,50 @@ public:
     return os.good();
   }
 
+  /**
+   * @brief cos of the orientation
+   *
+   * The cost functions of the edges need cos and sin of the orientation in every evaluation, and g2o
+   * evaluates them up to 22 times per edge and step for the numeric Jacobian while the orientation of a
+   * pose changes in two of them. Kept until the orientation has another value.
+   * @return std::cos(theta())
+   */
+  inline double cosTheta() const
+  {
+    updateCosSinTheta();
+    return cos_theta_;
+  }
+
+  /**
+   * @brief sin of the orientation
+   * @see cosTheta
+   * @return std::sin(theta())
+   */
+  inline double sinTheta() const
+  {
+    updateCosSinTheta();
+    return sin_theta_;
+  }
+
+private:
+
+  //! Compute cos and sin if the orientation is not the one they were computed for (same bits: -0 is not 0)
+  inline void updateCosSinTheta() const
+  {
+    const double theta = _estimate.theta();
+    if (std::memcmp(&theta, &cos_sin_theta_of_, sizeof(double)) != 0)
+    {
+      cos_sin_theta_of_ = theta;
+      cos_theta_ = std::cos(theta);
+      sin_theta_ = std::sin(theta);
+    }
+  }
+
+  mutable double cos_sin_theta_of_{std::numeric_limits<double>::quiet_NaN()}; //!< orientation of cos_theta_ and sin_theta_
+  mutable double cos_theta_{std::numeric_limits<double>::quiet_NaN()};
+  mutable double sin_theta_{std::numeric_limits<double>::quiet_NaN()};
+
+public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW  
 };
 

@@ -46,6 +46,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <limits>
 
 namespace teb_local_planner
 {
@@ -84,6 +86,25 @@ public:
     * @return Euclidean distance to the robot
     */
   virtual double calculateDistance(const PoseSE2& current_pose, const Obstacle* obstacle) const = 0;
+
+  /**
+    * @brief Calculate the distance between the robot and an obstacle, exact below a bound
+    *
+    * For the obstacle penalties: they are zero from a distance on, so the exact value is not needed there.
+    * @param current_pose Current robot pose
+    * @param obstacle Pointer to the obstacle
+    * @param max_dist distances from this value on do not have to be exact
+    * @param[in,out] obstacle_hint [optional] passed on to Obstacle::getMinimumDistanceUpTo(): keep one per pair
+    *                of pose and obstacle that is asked repeatedly, starting with -1
+    * @return Euclidean distance to the robot if it is below \c max_dist, otherwise a value >= \c max_dist
+    */
+  virtual double calculateDistanceUpTo(const PoseSE2& current_pose, const Obstacle* obstacle, double max_dist,
+                                       int* obstacle_hint = nullptr) const
+  {
+    (void)max_dist;
+    (void)obstacle_hint;
+    return calculateDistance(current_pose, obstacle);
+  }
 
   /**
     * @brief Estimate the distance between the robot and the predicted location of an obstacle at time t
@@ -676,7 +697,7 @@ public:
     * @brief Default constructor of the abstract obstacle class
     * @param vertices footprint vertices (only x and y) around the robot center (0,0) (do not repeat the first and last vertex at the end)
     */
-  PolygonRobotFootprint(const Point2dContainer& vertices) : vertices_(vertices) { }
+  PolygonRobotFootprint(const Point2dContainer& vertices) { setVertices(vertices); }
   
   /**
    * @brief Virtual destructor.
@@ -687,7 +708,13 @@ public:
    * @brief Set vertices of the contour/footprint
    * @param vertices footprint vertices (only x and y) around the robot center (0,0) (do not repeat the first and last vertex at the end)
    */
-  void setVertices(const Point2dContainer& vertices) {vertices_ = vertices;}
+  void setVertices(const Point2dContainer& vertices)
+  {
+    vertices_ = vertices;
+    circumscribed_radius_ = 0.0;
+    for (const Eigen::Vector2d& vertex : vertices_)
+      circumscribed_radius_ = std::max(circumscribed_radius_, vertex.norm());
+  }
   
   /**
     * @brief Calculate the distance between the robot and an obstacle
@@ -697,9 +724,19 @@ public:
     */
   virtual double calculateDistance(const PoseSE2& current_pose, const Obstacle* obstacle) const
   {
-    Point2dContainer polygon_world(vertices_.size());
-    transformToWorld(current_pose, polygon_world);
-    return obstacle->getMinimumDistance(polygon_world);
+    return obstacle->getMinimumDistance(transformToWorld(current_pose));
+  }
+
+  // implements calculateDistanceUpTo() of the base class
+  virtual double calculateDistanceUpTo(const PoseSE2& current_pose, const Obstacle* obstacle, double max_dist,
+                                       int* obstacle_hint = nullptr) const
+  {
+    // The footprint lies within its circumscribed radius around the pose: an obstacle farther away than
+    // that plus max_dist is out of reach whatever the heading. The factor keeps the rounding of this
+    // bound and of the exact distance apart.
+    if (obstacle->getMinimumDistanceLowerBound(current_pose.position()) - circumscribed_radius_ >= max_dist*(1.0 + 1e-9))
+      return max_dist;
+    return obstacle->getMinimumDistanceUpTo(transformToWorld(current_pose), max_dist, obstacle_hint);
   }
 
   /**
@@ -867,8 +904,19 @@ private:
     */
   void transformToWorld(const PoseSE2& current_pose, Point2dContainer& polygon_world) const
   {
-    double cos_th = std::cos(current_pose.theta());
-    double sin_th = std::sin(current_pose.theta());
+    polygon_world.resize(vertices_.size());
+    // cos and sin of the last orientation of this thread: the numeric Jacobian of an obstacle edge asks for
+    // seven poses, five of them with the same orientation (same bits: -0 is not 0)
+    static thread_local double last_theta = std::numeric_limits<double>::quiet_NaN();
+    static thread_local double cos_th = std::numeric_limits<double>::quiet_NaN();
+    static thread_local double sin_th = std::numeric_limits<double>::quiet_NaN();
+    const double theta = current_pose.theta();
+    if (std::memcmp(&theta, &last_theta, sizeof(double)) != 0)
+    {
+      last_theta = theta;
+      cos_th = std::cos(theta);
+      sin_th = std::sin(theta);
+    }
     for (std::size_t i=0; i<vertices_.size(); ++i)
     {
       polygon_world[i].x() = current_pose.x() + cos_th * vertices_[i].x() - sin_th * vertices_[i].y();
@@ -876,7 +924,21 @@ private:
     }
   }
 
+  /**
+    * @brief The polygon in the world frame, in a buffer of the calling thread
+    *
+    * The obstacle penalties call calculateDistance() several hundred thousand times per second
+    * (numeric Jacobians): no allocation per call. Valid until the next call in the same thread.
+    */
+  const Point2dContainer& transformToWorld(const PoseSE2& current_pose) const
+  {
+    static thread_local Point2dContainer polygon_world;
+    transformToWorld(current_pose, polygon_world);
+    return polygon_world;
+  }
+
   Point2dContainer vertices_;
+  double circumscribed_radius_{0.0}; //!< largest distance of a vertex from the robot center (@see setVertices)
   
 };
 

@@ -116,6 +116,21 @@ target_link_libraries(teb_local_planner
 
 target_compile_definitions(teb_local_planner PUBLIC "PLUGINLIB__DISABLE_BOOST_FUNCTIONS")
 
+# Offline benchmark of the control loop on recorded drive cycles (benchmark/README.md).
+# TEB_PROFILING adds stage timers to the library: for benchmark builds only.
+option(TEB_BUILD_BENCHMARK "Build the teb_bench executable" OFF)
+option(TEB_PROFILING "Compile stage timers into the library (benchmark builds)" OFF)
+if(TEB_PROFILING)
+  target_compile_definitions(teb_local_planner PUBLIC "TEB_PROFILING")
+endif()
+if(TEB_BUILD_BENCHMARK)
+  find_package(fmt REQUIRED)  # used by the nav2_ros_common headers
+  add_executable(teb_bench benchmark/teb_bench.cpp)
+  target_link_libraries(teb_bench teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
+  ament_target_dependencies(teb_bench ${ament_dependencies})
+  install(TARGETS teb_bench DESTINATION lib/${PROJECT_NAME})
+endif()
+
 
 #############
 ## Install ##
@@ -156,6 +171,10 @@ if(BUILD_TESTING)
   find_package(fmt REQUIRED)  # used by the nav2_ros_common headers
   target_link_libraries(control_latency_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
   ament_target_dependencies(control_latency_test ${ament_dependencies})
+  # what makes the cost evaluations cheap: pruned polygon distance, Jacobian skipped out of reach, kept cos / sin
+  ament_add_gtest(optimization_shortcuts_test test/optimization_shortcuts_test.cpp TIMEOUT 120)
+  target_link_libraries(optimization_shortcuts_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
+  ament_target_dependencies(optimization_shortcuts_test ${ament_dependencies})
   # header-only ladder math of the field speed limit (field_speed_limit.h), no ROS / g2o needed
   ament_add_gtest(field_speed_limit_test test/field_speed_limit_test.cpp)
   # header-only acceleration feed-forward decision (accel_feedforward.h), no ROS / g2o needed

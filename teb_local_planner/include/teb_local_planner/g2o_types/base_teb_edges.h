@@ -49,6 +49,7 @@
 #include <g2o/core/base_binary_edge.h>
 #include <g2o/core/base_unary_edge.h>
 #include <g2o/core/base_multi_edge.h>
+#include <g2o/core/base_fixed_sized_edge.h>
 
 namespace teb_local_planner
 {
@@ -188,6 +189,58 @@ protected:
   
 public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW   
+};
+
+
+/**
+ * @class BaseTebFixedSizedEdge
+ * @brief Base edge connecting a fixed set of vertices (more than two) in the TEB optimization problem
+ *
+ * As BaseTebMultiEdge, for edges whose number and types of vertices are known at compile time (e.g. two
+ * poses and their time difference): g2o then keeps the Jacobians and the blocks of the quadratic form in
+ * fixed-size matrices instead of dynamic ones, which takes a fraction of the time per linearization.
+ * @see BaseTebMultiEdge, g2o::BaseFixedSizedEdge
+ */
+template <int D, typename E, typename... VertexTypes>
+class BaseTebFixedSizedEdge : public g2o::BaseFixedSizedEdge<D, E, VertexTypes...>
+{
+public:
+
+  using typename g2o::BaseFixedSizedEdge<D, E, VertexTypes...>::ErrorVector;
+  using g2o::BaseFixedSizedEdge<D, E, VertexTypes...>::computeError;
+
+  ErrorVector& getError()
+  {
+    computeError();
+    return _error;
+  }
+
+  virtual bool read(std::istream& is)
+  {
+    // TODO generic read
+    return true;
+  }
+
+  virtual bool write(std::ostream& os) const
+  {
+    // TODO generic write
+    return os.good();
+  }
+
+  void setTebConfig(const TebConfig& cfg)
+  {
+    cfg_ = &cfg;
+  }
+
+protected:
+
+  using g2o::BaseFixedSizedEdge<D, E, VertexTypes...>::_error;
+  using g2o::BaseFixedSizedEdge<D, E, VertexTypes...>::_vertices;
+
+  const TebConfig* cfg_{nullptr}; //!< Store TebConfig class for parameters
+
+public:
+  EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 };
 
 

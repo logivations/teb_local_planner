@@ -42,6 +42,7 @@
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 #include "teb_local_planner/optimal_planner.h"
+#include "teb_local_planner/profiling.h"
 
 #include <map>
 // g2o custom edges and vertices for the TEB planner
@@ -210,18 +211,25 @@ bool TebOptimalPlanner::optimizeTEB(int iterations_innerloop, int iterations_out
   {
     if (cfg_->trajectory.teb_autosize)
     {
+      TEB_PROFILE_SCOPE("plan.auto_resize");
       //teb_.autoResize(cfg_->trajectory.dt_ref, cfg_->trajectory.dt_hysteresis, cfg_->trajectory.min_samples, cfg_->trajectory.max_samples);
       teb_.autoResize(cfg_->trajectory.dt_ref, cfg_->trajectory.dt_hysteresis, cfg_->trajectory.min_samples, cfg_->trajectory.max_samples, fast_mode);
 
     }
 
-    success = buildGraph(weight_multiplier);
+ {
+      TEB_PROFILE_SCOPE("plan.build_graph");
+      success = buildGraph(weight_multiplier);
+    }
     if (!success) 
     {
         clearGraph();
         return false;
     }
-    success = optimizeGraph(iterations_innerloop, false);
+ {
+      TEB_PROFILE_SCOPE("plan.optimize_graph");
+      success = optimizeGraph(iterations_innerloop, false);
+    }
     if (!success) 
     {
         clearGraph();
@@ -232,7 +240,10 @@ bool TebOptimalPlanner::optimizeTEB(int iterations_innerloop, int iterations_out
     if (compute_cost_afterwards && i==iterations_outerloop-1) // compute cost vec only in the last iteration
       computeCurrentCost(obst_cost_scale, viapoint_cost_scale, alternative_time_cost);
       
-    clearGraph();
+    {
+      TEB_PROFILE_SCOPE("plan.clear_graph");
+      clearGraph();
+    }
     
     weight_multiplier *= cfg_->optim.weight_adapt_factor;
   }
@@ -344,10 +355,13 @@ bool TebOptimalPlanner::buildGraph(double weight_multiplier)
   AddTEBVertices();
   
   // add Edges (local cost functions)
+  {
+  TEB_PROFILE_SCOPE("build.obstacle_edges");
   if (cfg_->obstacles.legacy_obstacle_association)
     AddEdgesObstaclesLegacy(weight_multiplier);
   else
     AddEdgesObstacles(weight_multiplier);
+  }
 
   if (cfg_->obstacles.include_dynamic_obstacles)
     AddEdgesDynamicObstacles();
@@ -394,9 +408,16 @@ bool TebOptimalPlanner::optimizeGraph(int no_iterations,bool clear_after)
   }
   
   optimizer_->setVerbose(cfg_->optim.optimization_verbose);
-  optimizer_->initializeOptimization();
+  {
+    TEB_PROFILE_SCOPE("optimize.initialize");
+    optimizer_->initializeOptimization();
+  }
 
-  int iter = optimizer_->optimize(no_iterations);
+  int iter;
+  {
+    TEB_PROFILE_SCOPE("optimize.iterations");
+    iter = optimizer_->optimize(no_iterations);
+  }
 
   // Save Hessian for visualization
   //  g2o::OptimizationAlgorithmLevenberg* lm = dynamic_cast<g2o::OptimizationAlgorithmLevenberg*> (optimizer_->solver());
@@ -490,6 +511,12 @@ void TebOptimalPlanner::AddEdgesObstacles(double weight_multiplier)
     };
   };
     
+  // obstacles are only looked at up to the larger of the two association distances (just above it, so
+  // that an obstacle farther away still compares as farther than both)
+  const double force_inclusion_dist = cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_force_inclusion_factor;
+  const double cutoff_dist = cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_cutoff_factor;
+  const double max_association_dist = std::max(force_inclusion_dist, cutoff_dist)*(1.0 + 1e-6) + 1e-9;
+
   // iterate all teb points, skipping the last and, if the EdgeVelocityObstacleRatio edges should not be created, the first one too
   const int first_vertex = cfg_->optim.weight_velocity_obstacle_ratio == 0 ? 1 : 0;
   for (int i = first_vertex; i < teb_.sizePoses() - 1; ++i)
@@ -509,16 +536,16 @@ void TebOptimalPlanner::AddEdgesObstacles(double weight_multiplier)
           continue;
 
           // calculate distance to robot model
-          double dist = cfg_->robot_model->calculateDistance(teb_.Pose(i), obst.get());
+          double dist = cfg_->robot_model->calculateDistanceUpTo(teb_.Pose(i), obst.get(), max_association_dist);
           
           // force considering obstacle if really close to the current pose
-        if (dist < cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_force_inclusion_factor)
+        if (dist < force_inclusion_dist)
           {
               iter_obstacle->push_back(obst);
               continue;
           }
           // cut-off distance
-          if (dist > cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_cutoff_factor)
+          if (dist > cutoff_dist)
             continue;
           
           // determine side (left or right) and assign obstacle if closer than the previous one

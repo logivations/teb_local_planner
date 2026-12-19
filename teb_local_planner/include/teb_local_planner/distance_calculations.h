@@ -39,7 +39,12 @@
 #ifndef DISTANCE_CALCULATIONS_H
 #define DISTANCE_CALCULATIONS_H
 
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include <Eigen/Core>
+#include <Eigen/StdVector>
 #include "teb_local_planner/misc.h"
 
 
@@ -228,6 +233,194 @@ inline double distance_segment_to_polygon_2d(const Eigen::Vector2d& line_start, 
 }
 
 /**
+ * @brief Bounding boxes of runs of consecutive edges of a closed polygon
+ *
+ * For distance_polygon_to_polygon_2d(): a run of edges whose box is out of reach is skipped with one
+ * comparison instead of one per edge. Computed once per polygon (PolygonObstacle::finalizePolygon()).
+ */
+class PolygonEdgeBoxes
+{
+public:
+  static constexpr int kEdgesPerBox = 8; //!< edges i*kEdgesPerBox .. (i+1)*kEdgesPerBox-1 share box i
+
+  struct Box
+  {
+    double min_x, min_y, max_x, max_y;
+  };
+
+  /**
+   * @brief Compute the boxes of a closed polygon (more than two vertices, otherwise there are none)
+   * @param vertices Vertices describing the closed polygon (the first vertex is not repeated at the end)
+   */
+  void update(const Point2dContainer& vertices)
+  {
+    boxes_.clear();
+    const int n = (int)vertices.size();
+    if (n <= 2)
+      return;
+    for (int first=0; first<n; first+=kEdgesPerBox)
+    {
+      // edges first .. last-1 run over the vertices first .. last (the last edge ends at vertex 0)
+      const int last = std::min(first + kEdgesPerBox, n);
+      Box box{vertices[first].x(), vertices[first].y(), vertices[first].x(), vertices[first].y()};
+      for (int i=first+1; i<=last; ++i)
+      {
+        const Eigen::Vector2d& vertex = vertices[i < n ? i : 0];
+        box.min_x = std::min(box.min_x, vertex.x());
+        box.min_y = std::min(box.min_y, vertex.y());
+        box.max_x = std::max(box.max_x, vertex.x());
+        box.max_y = std::max(box.max_y, vertex.y());
+      }
+      boxes_.push_back(box);
+    }
+  }
+
+  //! Box of the run that starts with this edge (an index that is a multiple of kEdgesPerBox)
+  const Box& boxOfRunFrom(int edge) const {return boxes_[edge / kEdgesPerBox];}
+
+  //! Whether the boxes belong to a polygon of this many vertices
+  bool matches(int no_vertices) const {return no_vertices > 2 && (int)boxes_.size() == (no_vertices + kEdgesPerBox - 1) / kEdgesPerBox;}
+
+private:
+  std::vector<Box> boxes_;
+};
+
+/**
+ * @brief Helper function to calculate the smallest distance between two closed polygons, exact below a bound
+ *
+ * The value is the smallest distance_segment_to_segment_2d() over all pairs of edges (0 if two edges
+ * intersect). Every vertex is tested once against the edges of the other polygon instead of once per
+ * adjacent edge, and an edge of the second polygon that lies farther from the bounding box of the first
+ * one than the smallest distance found so far (at the start: \c max_dist) is skipped: it cannot shorten it.
+ * The sooner the closest edge is looked at, the more edges are skipped: \c closest_edge2 names the edge to
+ * start with and returns the closest one, for the next call with nearly the same polygons (the numeric
+ * Jacobian of an obstacle penalty asks seven times for poses 1e-9 apart). The value does not depend on it.
+ * @param vertices1 Vertices describing the first closed polygon (the first vertex is not repeated at the end)
+ * @param vertices2 Vertices describing the second closed polygon (the first vertex is not repeated at the end)
+ * @param max_dist distances from this value on do not have to be exact
+ * @param[in,out] closest_edge2 [optional] index of the first vertex of the edge of the second polygon to start
+ *                with (any value: out of range starts with the first edge); set to the closest edge if an edge
+ *                closer than \c max_dist was found
+ * @param edge_boxes2 [optional] boxes of the edges of the second polygon, to skip runs of edges at once
+ * @return smallest distance between the polygons if it is below \c max_dist, otherwise a value >= \c max_dist
+*/
+inline double distance_polygon_to_polygon_2d(const Point2dContainer& vertices1, const Point2dContainer& vertices2, double max_dist,
+                                             int* closest_edge2 = nullptr, const PolygonEdgeBoxes* edge_boxes2 = nullptr)
+{
+  const int n1 = (int)vertices1.size();
+  const int n2 = (int)vertices2.size();
+
+  if (n1 < 2 || n2 < 2)
+  {
+    // a point (or nothing) on one side: no pairs of edges
+    if (n1 == 0)
+      return HUGE_VAL;
+    if (n1 == 1)
+      return distance_point_to_polygon_2d(vertices1.front(), vertices2);
+    double dist = HUGE_VAL;
+    for (int i=0; i<n1-1; ++i)
+      dist = std::min(dist, distance_segment_to_polygon_2d(vertices1[i], vertices1[i+1], vertices2));
+    if (n1 > 2)
+      dist = std::min(dist, distance_segment_to_polygon_2d(vertices1.back(), vertices1.front(), vertices2));
+    return dist;
+  }
+
+  if (max_dist <= 0)
+    return max_dist; // every distance is >= max_dist
+
+  // bounding box of the first polygon
+  double min1_x = vertices1[0].x(), max1_x = min1_x, min1_y = vertices1[0].y(), max1_y = min1_y;
+  for (int i=1; i<n1; ++i)
+  {
+    min1_x = std::min(min1_x, vertices1[i].x());
+    max1_x = std::max(max1_x, vertices1[i].x());
+    min1_y = std::min(min1_y, vertices1[i].y());
+    max1_y = std::max(max1_y, vertices1[i].y());
+  }
+
+  // a polygon of two vertices is a single segment, otherwise the last vertex connects to the first one
+  const int edges1 = n1 > 2 ? n1 : 1;
+  const int edges2 = n2 > 2 ? n2 : 1;
+
+  if (edge_boxes2 && !edge_boxes2->matches(n2))
+    edge_boxes2 = nullptr;
+
+  // the edges of the second polygon once around, from the hinted one
+  const int first_edge2 = (closest_edge2 && *closest_edge2 > 0 && *closest_edge2 < edges2) ? *closest_edge2 : 0;
+
+  double dist = max_dist;
+  int closest = -1;
+  bool start_vertex_done = false; // the start vertex of this edge was the end vertex of the previous (not skipped) edge
+  bool first_edge_done = false;   // the first edge was not skipped: its start vertex ends the last edge
+  for (int k=0; k<edges2; ++k)
+  {
+    const int j = first_edge2 + k < edges2 ? first_edge2 + k : first_edge2 + k - edges2;
+
+    if (edge_boxes2 && j % PolygonEdgeBoxes::kEdgesPerBox == 0)
+    {
+      // a run of edges starts here: all of them out of reach?
+      const PolygonEdgeBoxes::Box& box = edge_boxes2->boxOfRunFrom(j);
+      const double run_gap_x = std::max(0.0, std::max(box.min_x - max1_x, min1_x - box.max_x));
+      const double run_gap_y = std::max(0.0, std::max(box.min_y - max1_y, min1_y - box.max_y));
+      if (run_gap_x*run_gap_x + run_gap_y*run_gap_y >= dist*dist*(1.0 + 1e-9))
+      {
+        // the rest of the run, or what is left of the round (it started within this run)
+        const int run = std::min(std::min(PolygonEdgeBoxes::kEdgesPerBox, edges2 - j), edges2 - k);
+        k += run - 1;
+        start_vertex_done = false;
+        continue;
+      }
+    }
+
+    const Eigen::Vector2d& start2 = vertices2[j];
+    const Eigen::Vector2d& end2 = vertices2[j+1 < n2 ? j+1 : 0];
+
+    // Lower bound of the distance of this edge to the first polygon: bounding box to bounding box.
+    // The factor keeps the skip on the safe side of the rounding of the two distance formulas.
+    const double gap_x = std::max(0.0, std::max(std::min(start2.x(), end2.x()) - max1_x, min1_x - std::max(start2.x(), end2.x())));
+    const double gap_y = std::max(0.0, std::max(std::min(start2.y(), end2.y()) - max1_y, min1_y - std::max(start2.y(), end2.y())));
+    if (gap_x*gap_x + gap_y*gap_y >= dist*dist*(1.0 + 1e-9))
+    {
+      start_vertex_done = false;
+      continue;
+    }
+
+    const double dist_before = dist;
+
+    // vertices of the first polygon to this edge
+    for (int i=0; i<n1; ++i)
+      dist = std::min(dist, distance_point_to_segment_2d(vertices1[i], start2, end2));
+
+    // vertices of this edge to the edges of the first polygon, and the intersections
+    const bool end_vertex_done = first_edge_done && k == edges2-1 && n2 > 2;
+    for (int i=0; i<edges1; ++i)
+    {
+      const Eigen::Vector2d& start1 = vertices1[i];
+      const Eigen::Vector2d& end1 = vertices1[i+1 < n1 ? i+1 : 0];
+      if (check_line_segments_intersection_2d(start1, end1, start2, end2))
+      {
+        if (closest_edge2)
+          *closest_edge2 = j;
+        return 0;
+      }
+      if (!start_vertex_done)
+        dist = std::min(dist, distance_point_to_segment_2d(start2, start1, end1));
+      if (!end_vertex_done)
+        dist = std::min(dist, distance_point_to_segment_2d(end2, start1, end1));
+    }
+    if (dist < dist_before)
+      closest = j;
+    if (k == 0)
+      first_edge_done = true;
+    start_vertex_done = true;
+  }
+
+  if (closest_edge2 && closest >= 0)
+    *closest_edge2 = closest;
+  return dist;
+}
+
+/**
  * @brief Helper function to calculate the smallest distance between two closed polygons
  * @param vertices1 Vertices describing the first closed polygon (the first vertex is not repeated at the end)
  * @param vertices2 Vertices describing the second closed polygon (the first vertex is not repeated at the end)
@@ -235,30 +428,7 @@ inline double distance_segment_to_polygon_2d(const Eigen::Vector2d& line_start, 
 */    
 inline double distance_polygon_to_polygon_2d(const Point2dContainer& vertices1, const Point2dContainer& vertices2)
 {
-  double dist = HUGE_VAL;
-    
-  // the polygon1 is a point
-  if (vertices1.size() == 1)
-  {
-    return distance_point_to_polygon_2d(vertices1.front(), vertices2);
-  }
-    
-  // check each edge of polygon1
-  for (int i=0; i<(int)vertices1.size()-1; ++i)
-  {
-      double new_dist = distance_segment_to_polygon_2d(vertices1[i], vertices1[i+1], vertices2);
-      if (new_dist < dist)
-        dist = new_dist;
-  }
-
-  if (vertices1.size()>2) // if not a line close polygon1
-  {
-    double new_dist = distance_segment_to_polygon_2d(vertices1.back(), vertices1.front(), vertices2); // check last edge
-    if (new_dist < dist)
-      return new_dist;
-  }
-
-  return dist;
+  return distance_polygon_to_polygon_2d(vertices1, vertices2, HUGE_VAL);
 }
   
   

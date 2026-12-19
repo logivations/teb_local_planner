@@ -74,7 +74,7 @@ namespace teb_local_planner
  * @see TebOptimalPlanner::AddEdgesVelocity
  * @remarks Do not forget to call setTebConfig()
  */  
-class EdgeVelocity : public BaseTebMultiEdge<2, double>
+class EdgeVelocity : public BaseTebFixedSizedEdge<2, double, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
   
@@ -83,7 +83,6 @@ public:
    */	      
   EdgeVelocity()
   {
-    this->resize(3); // Since we derive from a g2o::BaseMultiEdge, set the desired number of vertices
   }
   
   /**
@@ -108,7 +107,7 @@ public:
     double vel = dist / deltaT->estimate();
     
 //     vel *= g2o::sign(deltaS[0]*cos(conf1->theta()) + deltaS[1]*sin(conf1->theta())); // consider direction
-    vel *= fast_sigmoid( 100 * (deltaS.x()*cos(conf1->theta()) + deltaS.y()*sin(conf1->theta())) ); // consider direction
+    vel *= fast_sigmoid( 100 * (deltaS.x()*conf1->cosTheta() + deltaS.y()*conf1->sinTheta()) ); // consider direction
     
     const double omega = angle_diff / deltaT->estimate();
   
@@ -220,7 +219,7 @@ public:
  * @see TebOptimalPlanner::AddEdgesVelocity
  * @remarks Do not forget to call setTebConfig()
  */  
-class EdgeVelocityHolonomic : public BaseTebMultiEdge<3, double>
+class EdgeVelocityHolonomic : public BaseTebFixedSizedEdge<3, double, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
   
@@ -229,7 +228,6 @@ public:
    */       
   EdgeVelocityHolonomic()
   {
-    this->resize(3); // Since we derive from a g2o::BaseMultiEdge, set the desired number of vertices
   }
   
   /**

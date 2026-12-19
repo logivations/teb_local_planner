@@ -50,7 +50,7 @@ inline void fieldSegmentVelocity(const VertexPose* conf1, const VertexPose* conf
     dist = fabs( angle_diff * radius ); // actual arg length!
   }
 
-  const double proj = deltaS.x()*cos(conf1->theta()) + deltaS.y()*sin(conf1->theta());
+  const double proj = deltaS.x()*conf1->cosTheta() + deltaS.y()*conf1->sinTheta();
   vel = (proj >= 0 ? dist : -dist) / deltaT->estimate();
   omega = angle_diff / deltaT->estimate();
 }
@@ -72,7 +72,7 @@ inline void fieldSegmentVelocity(const VertexPose* conf1, const VertexPose* conf
  * @see TebOptimalPlanner::AddEdgesFieldSpeedLimit, FieldSpeedLimitConfig
  * @remarks Do not forget to call setTebConfig()
  */
-class EdgeFieldSpeedLimit : public BaseTebMultiEdge<1, double>
+class EdgeFieldSpeedLimit : public BaseTebFixedSizedEdge<1, double, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
 
@@ -81,7 +81,6 @@ public:
    */
   EdgeFieldSpeedLimit()
   {
-    this->resize(3); // Since we derive from a g2o::BaseMultiEdge, set the desired number of vertices
   }
 
   /**
