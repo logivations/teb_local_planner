@@ -42,6 +42,7 @@
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 #include "teb_local_planner/optimal_planner.h"
+#include "teb_local_planner/profiling.h"
 
 #include <map>
 // g2o custom edges and vertices for the TEB planner
@@ -210,18 +211,25 @@ bool TebOptimalPlanner::optimizeTEB(int iterations_innerloop, int iterations_out
   {
     if (cfg_->trajectory.teb_autosize)
     {
+      TEB_PROFILE_SCOPE("plan.auto_resize");
       //teb_.autoResize(cfg_->trajectory.dt_ref, cfg_->trajectory.dt_hysteresis, cfg_->trajectory.min_samples, cfg_->trajectory.max_samples);
       teb_.autoResize(cfg_->trajectory.dt_ref, cfg_->trajectory.dt_hysteresis, cfg_->trajectory.min_samples, cfg_->trajectory.max_samples, fast_mode);
 
     }
 
-    success = buildGraph(weight_multiplier);
+ {
+      TEB_PROFILE_SCOPE("plan.build_graph");
+      success = buildGraph(weight_multiplier);
+    }
     if (!success) 
     {
         clearGraph();
         return false;
     }
-    success = optimizeGraph(iterations_innerloop, false);
+ {
+      TEB_PROFILE_SCOPE("plan.optimize_graph");
+      success = optimizeGraph(iterations_innerloop, false);
+    }
     if (!success) 
     {
         clearGraph();
@@ -232,7 +240,10 @@ bool TebOptimalPlanner::optimizeTEB(int iterations_innerloop, int iterations_out
     if (compute_cost_afterwards && i==iterations_outerloop-1) // compute cost vec only in the last iteration
       computeCurrentCost(obst_cost_scale, viapoint_cost_scale, alternative_time_cost);
       
-    clearGraph();
+    {
+      TEB_PROFILE_SCOPE("plan.clear_graph");
+      clearGraph();
+    }
     
     weight_multiplier *= cfg_->optim.weight_adapt_factor;
   }
@@ -344,10 +355,13 @@ bool TebOptimalPlanner::buildGraph(double weight_multiplier)
   AddTEBVertices();
   
   // add Edges (local cost functions)
+  {
+  TEB_PROFILE_SCOPE("build.obstacle_edges");
   if (cfg_->obstacles.legacy_obstacle_association)
     AddEdgesObstaclesLegacy(weight_multiplier);
   else
     AddEdgesObstacles(weight_multiplier);
+  }
 
   if (cfg_->obstacles.include_dynamic_obstacles)
     AddEdgesDynamicObstacles();
@@ -394,9 +408,16 @@ bool TebOptimalPlanner::optimizeGraph(int no_iterations,bool clear_after)
   }
   
   optimizer_->setVerbose(cfg_->optim.optimization_verbose);
-  optimizer_->initializeOptimization();
+  {
+    TEB_PROFILE_SCOPE("optimize.initialize");
+    optimizer_->initializeOptimization();
+  }
 
-  int iter = optimizer_->optimize(no_iterations);
+  int iter;
+  {
+    TEB_PROFILE_SCOPE("optimize.iterations");
+    iter = optimizer_->optimize(no_iterations);
+  }
 
   // Save Hessian for visualization
   //  g2o::OptimizationAlgorithmLevenberg* lm = dynamic_cast<g2o::OptimizationAlgorithmLevenberg*> (optimizer_->solver());

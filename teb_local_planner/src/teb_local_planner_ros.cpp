@@ -37,6 +37,7 @@
  *********************************************************************/
 
 #include "teb_local_planner/teb_local_planner_ros.h"
+#include "teb_local_planner/profiling.h"
 #include "teb_local_planner/accel_feedforward.h"
 
 //#include <tf_conversions/tf_eigen.h>
@@ -358,14 +359,22 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
   }
   
   // prune global plan to cut off parts of the past (spatially before the robot)
+  {
+  TEB_PROFILE_SCOPE("ros.prune_global_plan");
   pruneGlobalPlan(robot_pose, global_plan_, cfg_->trajectory.global_plan_prune_distance);
+  }
 
   // Transform global plan to the frame of interest (w.r.t. the local costmap)
   std::vector<geometry_msgs::msg::PoseStamped> transformed_plan;
   int goal_idx;
   geometry_msgs::msg::TransformStamped tf_plan_to_global;
-  if (!transformGlobalPlan(global_plan_, robot_pose, *costmap_, cfg_->map_frame, cfg_->trajectory.max_global_plan_lookahead_dist,
-                           transformed_plan, &goal_idx, &tf_plan_to_global))
+  bool plan_transformed;
+  {
+    TEB_PROFILE_SCOPE("ros.transform_global_plan");
+    plan_transformed = transformGlobalPlan(global_plan_, robot_pose, *costmap_, cfg_->map_frame, cfg_->trajectory.max_global_plan_lookahead_dist,
+                           transformed_plan, &goal_idx, &tf_plan_to_global);
+  }
+  if (!plan_transformed)
   {
     throw nav2_core::ControllerTFError(
       std::string("Could not transform the global plan to the frame of the controller")
@@ -413,6 +422,8 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
   //tf::poseTFToMsg(robot_pose, transformed_plan.front().pose); // update start;
   transformed_plan.front().pose = robot_pose.pose;
     
+  {
+  TEB_PROFILE_SCOPE("ros.update_obstacles");
   // clear currently existing obstacles
   obstacles_.clear();
   
@@ -424,6 +435,7 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
   
   // also consider custom obstacles (must be called after other updates, since the container is not cleared)
   updateObstacleContainerWithCustomObstacles();
+  }
   
     
   // Do not allow config changes during the following optimization step
@@ -431,7 +443,11 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
     
   // Now perform the actual planning
 //   bool success = planner_->plan(robot_pose_, robot_goal_, robot_vel_, cfg_->goal_tolerance.free_goal_vel); // straight line init
-  bool success = planner_->plan(transformed_plan, &robot_vel_, cfg_->goal_tolerance.free_goal_vel);
+  bool success;
+  {
+    TEB_PROFILE_SCOPE("ros.plan");
+    success = planner_->plan(transformed_plan, &robot_vel_, cfg_->goal_tolerance.free_goal_vel);
+  }
   if (!success)
   {
     planner_->clearPlanner(); // force reinitialization for next time
@@ -554,10 +570,13 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
   last_cmd_ = cmd_vel.twist;
   
   // Now visualize everything    
+  {
+  TEB_PROFILE_SCOPE("ros.visualize");
   planner_->visualize();
   visualization_->publishObstacles(obstacles_);
   visualization_->publishViaPoints(via_points_);
   visualization_->publishGlobalPlan(global_plan_);
+  }
 
   return cmd_vel;
 }
