@@ -156,8 +156,8 @@ Nearly all of a control cycle is the g2o optimization (`no_outer_iterations` x `
 Levenberg-Marquardt steps), and most of that was the distance between the footprint polygon and the
 obstacle polygons: g2o differentiates the obstacle penalties numerically, so every obstacle edge
 asks for seven distances per step. On an AMR's Jetson a cycle of a normal drive took longer than the
-50 ms of the 20 Hz control loop (amr4, 2026-12-19: mean 75 ms, median 99 ms; 22 ms and 29 ms with
-the measures below).
+50 ms of the 20 Hz control loop (amr4, 2026-12-19: mean 75 ms, median 99 ms; 18 ms and 24 ms with
+the measures below; lane following on W2MO paths 15 ms -> 6 ms).
 
 What keeps it short without changing what is computed (same commands to the last bit, see
 `teb_local_planner/benchmark/README.md`):
@@ -174,6 +174,10 @@ What keeps it short without changing what is computed (same commands to the last
   instead of six.
 - **No allocation per distance**, and fixed-size g2o edges (`BaseTebFixedSizedEdge`) for the
   penalties over two or three poses and their time differences.
+- **cos / sin of a pose kept** between the evaluations of its edges (`VertexPose::cosTheta()`,
+  `sinTheta()`): the numeric Jacobians evaluate an edge up to 22 times per step, and a pose's
+  orientation changes in two of them. This is what counts where few obstacles are around (lane
+  following).
 
 A new obstacle type or footprint model works without these (the defaults fall back to the plain
 distance); it is fast once it implements `getMinimumDistanceUpTo` / `calculateDistanceUpTo`.
