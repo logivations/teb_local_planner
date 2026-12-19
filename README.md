@@ -156,8 +156,8 @@ Nearly all of a control cycle is the g2o optimization (`no_outer_iterations` x `
 Levenberg-Marquardt steps), and most of that was the distance between the footprint polygon and the
 obstacle polygons: g2o differentiates the obstacle penalties numerically, so every obstacle edge
 asks for seven distances per step. On an AMR's Jetson a cycle of a normal drive took longer than the
-50 ms of the 20 Hz control loop (amr4, 2026-12-19: mean 75 ms, median 99 ms; 18 ms and 24 ms with
-the measures below; lane following on W2MO paths 15 ms -> 6 ms).
+50 ms of the 20 Hz control loop (amr4, 2026-12-19: mean 75 ms, median 99 ms; 15 ms and 20 ms with
+the measures below; lane following on W2MO paths 15 ms -> 4.5 ms).
 
 What keeps it short without changing what is computed (same commands to the last bit, see
 `teb_local_planner/benchmark/README.md`):
@@ -178,6 +178,18 @@ What keeps it short without changing what is computed (same commands to the last
   `sinTheta()`): the numeric Jacobians evaluate an edge up to 22 times per step, and a pose's
   orientation changes in two of them. This is what counts where few obstacles are around (lane
   following).
+- **g2o's machinery without repeated work.** g2o is made for large graphs that are built once; TEB
+  builds a graph of about 100 unknowns four times per cycle and takes 20 steps on it. `TebLevenberg`
+  evaluates the edge errors of a trial step once (g2o: two to three times, one of them for its batch
+  statistics, which are off now: the divergence check reads the chi2 from `TebLevenberg`).
+  `LinearSolverTeb` does the ordering and the symbolic analysis of the sparse Cholesky once per
+  Hessian pattern instead of in every solve, `TebBlockSolver` keeps the Hessian blocks while the
+  graph structure stays the same, `TebSparseOptimizer` collects the active edges without temporary
+  sets, and the numeric differentiation (`TebNumericDiffEdge`) steps without g2o's stack of
+  estimates. Same arithmetic in the same order as libg2o, checked against both g2o snapshots our
+  images carry (2020.5.29 on the AMR images, 2024-04 on x86). `TebLevenberg` and `LinearSolverTeb`
+  restate libg2o code (`OptimizationAlgorithmLevenberg::solve`, `cs_chol` and the triangular
+  solves): a change of those in a newer g2o does not reach TEB by itself.
 
 A new obstacle type or footprint model works without these (the defaults fall back to the plain
 distance); it is fast once it implements `getMinimumDistanceUpTo` / `calculateDistanceUpTo`.
