@@ -511,6 +511,12 @@ void TebOptimalPlanner::AddEdgesObstacles(double weight_multiplier)
     };
   };
     
+  // obstacles are only looked at up to the larger of the two association distances (just above it, so
+  // that an obstacle farther away still compares as farther than both)
+  const double force_inclusion_dist = cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_force_inclusion_factor;
+  const double cutoff_dist = cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_cutoff_factor;
+  const double max_association_dist = std::max(force_inclusion_dist, cutoff_dist)*(1.0 + 1e-6) + 1e-9;
+
   // iterate all teb points, skipping the last and, if the EdgeVelocityObstacleRatio edges should not be created, the first one too
   const int first_vertex = cfg_->optim.weight_velocity_obstacle_ratio == 0 ? 1 : 0;
   for (int i = first_vertex; i < teb_.sizePoses() - 1; ++i)
@@ -530,16 +536,16 @@ void TebOptimalPlanner::AddEdgesObstacles(double weight_multiplier)
           continue;
 
           // calculate distance to robot model
-          double dist = cfg_->robot_model->calculateDistance(teb_.Pose(i), obst.get());
+          double dist = cfg_->robot_model->calculateDistanceUpTo(teb_.Pose(i), obst.get(), max_association_dist);
           
           // force considering obstacle if really close to the current pose
-        if (dist < cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_force_inclusion_factor)
+        if (dist < force_inclusion_dist)
           {
               iter_obstacle->push_back(obst);
               continue;
           }
           // cut-off distance
-          if (dist > cfg_->obstacles.min_obstacle_dist*cfg_->obstacles.obstacle_association_cutoff_factor)
+          if (dist > cutoff_dist)
             continue;
           
           // determine side (left or right) and assign obstacle if closer than the previous one

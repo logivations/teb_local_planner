@@ -51,9 +51,33 @@
 #include "teb_local_planner/teb_config.h"
 #include "teb_local_planner/misc.h"
 
+#include <algorithm>
+
 
 namespace teb_local_planner
 {
+
+/**
+ * @brief Tell whether the numeric Jacobian of an obstacle penalty is zero without estimating it
+ *
+ * g2o estimates the Jacobian of the obstacle edges from six more distances, at poses moved by 1e-9 along
+ * x, y and theta. With the obstacle farther away than the reach of the penalties plus what such a step can
+ * change, all six give zero errors and the estimate is exactly zero: one distance (which the obstacle
+ * usually answers from its bounding box) replaces six.
+ * @param robot_model robot footprint model
+ * @param pose pose of the edge's vertex
+ * @param obstacle obstacle of the edge
+ * @param reach distance from which on the penalties of the edge are zero
+ * @return \c true if the obstacle is out of reach for every pose of the numeric differentiation
+ */
+inline bool obstacleOutOfReachOfNumericJacobian(const BaseRobotFootprintModel* robot_model, const PoseSE2& pose,
+                                                const Obstacle* obstacle, double reach)
+{
+  // a step of 1e-9 (m or rad) moves a footprint point by 1e-9 times its lever arm at most
+  const double margin = 1e-6;
+  return robot_model->calculateDistanceUpTo(pose, obstacle, reach + margin) >= reach + margin;
+}
+
 
 /**
  * @class EdgeObstacle
@@ -87,7 +111,7 @@ public:
     TEB_ASSERT_MSG(cfg_ && _measurement && robot_model_, "You must call setTebConfig(), setObstacle() and setRobotModel() on EdgeObstacle()");
     const VertexPose* bandpt = static_cast<const VertexPose*>(_vertices[0]);
 
-    double dist = robot_model_->calculateDistance(bandpt->pose(), _measurement);
+    double dist = robot_model_->calculateDistanceUpTo(bandpt->pose(), _measurement, reach(), &obstacle_hint_);
 
     // Original obstacle cost.
     _error[0] = penaltyBoundFromBelow(dist, cfg_->obstacles.min_obstacle_dist, cfg_->optim.penalty_epsilon);
@@ -151,6 +175,29 @@ public:
 #endif
   
   /**
+   * @brief Distance from which on the penalty is zero
+   */
+  double reach() const
+  {
+    return cfg_->obstacles.min_obstacle_dist + cfg_->optim.penalty_epsilon;
+  }
+
+  /**
+   * @brief Numeric Jacobian of g2o, skipped where it is known to be zero
+   * @see obstacleOutOfReachOfNumericJacobian
+   */
+  void linearizeOplus() override
+  {
+    const VertexPose* bandpt = static_cast<const VertexPose*>(_vertices[0]);
+    if (_error[0] == 0 && !bandpt->fixed() && obstacleOutOfReachOfNumericJacobian(robot_model_, bandpt->pose(), _measurement, reach()))
+    {
+      _jacobianOplusXi.setZero();
+      return;
+    }
+    BaseTebUnaryEdge<1, const Obstacle*, VertexPose>::linearizeOplus();
+  }
+
+  /**
    * @brief Set pointer to associated obstacle for the underlying cost function 
    * @param obstacle 2D position vector containing the position of the obstacle
    */ 
@@ -184,6 +231,7 @@ public:
 protected:
 
   const BaseRobotFootprintModel* robot_model_; //!< Store pointer to robot_model
+  int obstacle_hint_{-1}; //!< Kept by the obstacle between the distance queries of this edge (its closest edge)
   
 public: 	
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
@@ -226,7 +274,7 @@ public:
     TEB_ASSERT_MSG(cfg_ && _measurement && robot_model_, "You must call setTebConfig(), setObstacle() and setRobotModel() on EdgeInflatedObstacle()");
     const VertexPose* bandpt = static_cast<const VertexPose*>(_vertices[0]);
 
-    double dist = robot_model_->calculateDistance(bandpt->pose(), _measurement);
+    double dist = robot_model_->calculateDistanceUpTo(bandpt->pose(), _measurement, reach(), &obstacle_hint_);
 
     // Original "straight line" obstacle cost. The max possible value
     // before weighting is min_obstacle_dist
@@ -247,6 +295,30 @@ public:
 
 
     TEB_ASSERT_MSG(std::isfinite(_error[0]) && std::isfinite(_error[1]), "EdgeInflatedObstacle::computeError() _error[0]=%f, _error[1]=%f\n",_error[0], _error[1]);
+  }
+
+  /**
+   * @brief Distance from which on both penalties are zero
+   */
+  double reach() const
+  {
+    return std::max(cfg_->obstacles.min_obstacle_dist + cfg_->optim.penalty_epsilon, cfg_->obstacles.inflation_dist);
+  }
+
+  /**
+   * @brief Numeric Jacobian of g2o, skipped where it is known to be zero
+   * @see obstacleOutOfReachOfNumericJacobian
+   */
+  void linearizeOplus() override
+  {
+    const VertexPose* bandpt = static_cast<const VertexPose*>(_vertices[0]);
+    if (_error[0] == 0 && _error[1] == 0 && !bandpt->fixed() &&
+        obstacleOutOfReachOfNumericJacobian(robot_model_, bandpt->pose(), _measurement, reach()))
+    {
+      _jacobianOplusXi.setZero();
+      return;
+    }
+    BaseTebUnaryEdge<2, const Obstacle*, VertexPose>::linearizeOplus();
   }
 
   /**
@@ -283,6 +355,7 @@ public:
 protected:
 
   const BaseRobotFootprintModel* robot_model_; //!< Store pointer to robot_model
+  int obstacle_hint_{-1}; //!< Kept by the obstacle between the distance queries of this edge (its closest edge)
   
 public:         
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW

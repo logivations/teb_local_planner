@@ -140,6 +140,37 @@ public:
   virtual double getMinimumDistance(const Point2dContainer& polygon) const = 0;
 
   /**
+   * @brief Get the minimum euclidean distance to the obstacle (polygon as reference), exact below a bound
+   *
+   * For callers that only need the distance while it is below \c max_dist (a penalty that is zero from
+   * there on): obstacles can skip the parts of their shape that are farther away.
+   * @param polygon Vertices (2D points) describing a closed polygon
+   * @param max_dist distances from this value on do not have to be exact
+   * @param[in,out] hint [optional] where the obstacle keeps what speeds up the next query with nearly the same
+   *                polygon (e.g. its closest edge); start with -1. The distance does not depend on it.
+   * @return The nearest possible distance to the obstacle if it is below \c max_dist, otherwise a value >= \c max_dist
+   */
+  virtual double getMinimumDistanceUpTo(const Point2dContainer& polygon, double max_dist, int* hint = nullptr) const
+  {
+    (void)max_dist;
+    (void)hint;
+    return getMinimumDistance(polygon);
+  }
+
+  /**
+   * @brief Get a lower bound of getMinimumDistance(position) that costs next to nothing
+   *
+   * To tell that an obstacle is out of reach without looking at its shape.
+   * @param position 2d reference position
+   * @return a distance that is not above the minimum distance to the obstacle; 0 if the obstacle has no such bound
+   */
+  virtual double getMinimumDistanceLowerBound(const Eigen::Vector2d& position) const
+  {
+    (void)position;
+    return 0.0;
+  }
+
+  /**
    * @brief Get the closest point on the boundary of the obstacle w.r.t. a specified reference position
    * @param position reference 2d position
    * @return closest point on the obstacle boundary
@@ -977,6 +1008,22 @@ public:
   {
     return distance_polygon_to_polygon_2d(polygon, vertices_);
   }
+
+  // implements getMinimumDistanceUpTo() of the base class
+  virtual double getMinimumDistanceUpTo(const Point2dContainer& polygon, double max_dist, int* hint = nullptr) const
+  {
+    return distance_polygon_to_polygon_2d(polygon, vertices_, max_dist, hint);
+  }
+
+  // implements getMinimumDistanceLowerBound() of the base class: the distance to the bounding box
+  virtual double getMinimumDistanceLowerBound(const Eigen::Vector2d& position) const
+  {
+    if (!finalized_ || vertices_.empty())
+      return 0.0;
+    const double gap_x = std::max(0.0, std::max(bounding_box_min_.x() - position.x(), position.x() - bounding_box_max_.x()));
+    const double gap_y = std::max(0.0, std::max(bounding_box_min_.y() - position.y(), position.y() - bounding_box_max_.y()));
+    return std::sqrt(gap_x*gap_x + gap_y*gap_y);
+  }
   
   // implements getMinimumDistanceVec() of the base class
   virtual Eigen::Vector2d getClosestPoint(const Eigen::Vector2d& position) const;
@@ -1039,7 +1086,7 @@ public:
   
   // Access or modify polygon
   const Point2dContainer& vertices() const {return vertices_;} //!< Access vertices container (read-only)
-  Point2dContainer& vertices() {return vertices_;} //!< Access vertices container
+  Point2dContainer& vertices() {return vertices_;} //!< Access vertices container (call finalizePolygon() after changing it)
   
   /**
     * @brief Add a vertex to the polygon (edge-point)
@@ -1073,6 +1120,7 @@ public:
   {
     fixPolygonClosure();
     calcCentroid();
+    calcBoundingBox();
     finalized_ = true;
   }
   
@@ -1095,9 +1143,24 @@ protected:
 
   void calcCentroid(); //!< Compute the centroid of the polygon (called inside finalizePolygon())
 
+  //! Compute the axis-aligned bounding box of the polygon (called inside finalizePolygon())
+  void calcBoundingBox()
+  {
+    if (vertices_.empty())
+      return;
+    bounding_box_min_ = bounding_box_max_ = vertices_.front();
+    for (const Eigen::Vector2d& vertex : vertices_)
+    {
+      bounding_box_min_ = bounding_box_min_.cwiseMin(vertex);
+      bounding_box_max_ = bounding_box_max_.cwiseMax(vertex);
+    }
+  }
+
   
   Point2dContainer vertices_; //!< Store vertices defining the polygon (@see pushBackVertex)
   Eigen::Vector2d centroid_; //!< Store the centroid coordinates of the polygon (@see calcCentroid)
+  Eigen::Vector2d bounding_box_min_; //!< Lower corner of the bounding box, valid while finalized_ (@see calcBoundingBox)
+  Eigen::Vector2d bounding_box_max_; //!< Upper corner of the bounding box, valid while finalized_ (@see calcBoundingBox)
   
   bool finalized_; //!< Flat that keeps track if the polygon was finalized after adding all vertices
   
