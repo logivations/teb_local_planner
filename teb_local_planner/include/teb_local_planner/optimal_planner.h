@@ -57,6 +57,7 @@
 #include "g2o/core/optimization_algorithm_gauss_newton.h"
 #include "g2o/core/optimization_algorithm_levenberg.h"
 #include "teb_local_planner/teb_levenberg.h"
+#include "teb_local_planner/linear_solver_teb.h"
 #include "g2o/solvers/csparse/linear_solver_csparse.h"
 #include "g2o/solvers/cholmod/linear_solver_cholmod.h"
 
@@ -90,8 +91,9 @@ namespace teb_local_planner
 //! Typedef for the block solver utilized for optimization
 typedef g2o::BlockSolverX TEBBlockSolver;
 
-//! Typedef for the linear solver utilized for optimization
-typedef g2o::LinearSolverCSparse<TEBBlockSolver::PoseMatrixType> TEBLinearSolver;
+//! Typedef for the linear solver utilized for optimization: g2o::LinearSolverCSparse with block ordering, with the
+//! work that depends only on the sparsity pattern done once per pattern (same results)
+typedef LinearSolverTeb TEBLinearSolver;
 //typedef g2o::LinearSolverCholmod<TEBBlockSolver::PoseMatrixType> TEBLinearSolver;
 
 //! Typedef for a container storing via-points
