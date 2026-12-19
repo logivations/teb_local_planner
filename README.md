@@ -150,6 +150,34 @@ cuts the time the monitor holds the steering from ~1.1 s to ~0.5 s at the same c
 | `field_speed_limit.anticipation_s` | 0.0 | [s] the speed of a segment must also fit the steering of the segments that start within this time after it; 0 = off |
 | `weight_field_speed_limit` | 10.0 | optimization weight of the constraint |
 
+## Compute time of the control cycle (Logivations)
+
+Nearly all of a control cycle is the g2o optimization (`no_outer_iterations` x `no_inner_iterations`
+Levenberg-Marquardt steps), and most of that was the distance between the footprint polygon and the
+obstacle polygons: g2o differentiates the obstacle penalties numerically, so every obstacle edge
+asks for seven distances per step. On an AMR's Jetson a cycle of a normal drive took longer than the
+50 ms of the 20 Hz control loop (amr4, 2026-12-19: mean 73 ms, median 96 ms).
+
+What keeps it short, without changing a single command (`teb_local_planner/benchmark/README.md`):
+
+- **Bounded distance.** The obstacle penalties are zero from `inflation_dist` (and
+  `min_obstacle_dist + penalty_epsilon`) on, so they ask for the distance "exact below that bound"
+  (`BaseRobotFootprintModel::calculateDistanceUpTo`, `Obstacle::getMinimumDistanceUpTo`). An obstacle
+  whose bounding box is beyond the bound is answered without looking at its vertices, and inside
+  `distance_polygon_to_polygon_2d` an obstacle edge that is farther from the footprint's bounding box
+  than the smallest distance found so far is skipped, starting with the edge that was closest in the
+  previous query.
+- **No Jacobian out of reach.** An obstacle edge whose obstacle is farther away than the bound plus
+  what the 1e-9 steps of the numeric differentiation can change has a zero Jacobian: one distance
+  instead of six.
+- **No allocation per distance**, and fixed-size g2o edges (`BaseTebFixedSizedEdge`) for the
+  penalties over two or three poses and their time differences.
+
+A new obstacle type or footprint model works without these (the defaults fall back to the plain
+distance); it is fast once it implements `getMinimumDistanceUpTo` / `calculateDistanceUpTo`.
+To check a change of the cost functions or of the distance code for its compute time, replay a
+recorded drive with `teb_bench` before and after.
+
 ## Citing the Software
 
 *Since a lot of time and effort has gone into the development, please cite at least one of the following publications if you are using the planner for your own research:*
