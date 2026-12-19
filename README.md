@@ -165,8 +165,8 @@ What keeps it short, without changing a single command (`teb_local_planner/bench
   (`BaseRobotFootprintModel::calculateDistanceUpTo`, `Obstacle::getMinimumDistanceUpTo`). An obstacle
   whose bounding box is beyond the bound is answered without looking at its vertices, and inside
   `distance_polygon_to_polygon_2d` an obstacle edge that is farther from the footprint's bounding box
-  than the smallest distance found so far is skipped, starting with the edge that was closest in the
-  previous query.
+  than the smallest distance found so far is skipped (runs of eight consecutive edges at once by
+  their common box), starting with the edge that was closest in the previous query.
 - **No Jacobian out of reach.** An obstacle edge whose obstacle is farther away than the bound plus
   what the 1e-9 steps of the numeric differentiation can change has a zero Jacobian: one distance
   instead of six.

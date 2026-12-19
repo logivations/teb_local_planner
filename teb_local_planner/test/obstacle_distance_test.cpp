@@ -1,7 +1,7 @@
 // The obstacle penalties take most of the control cycle, so their distance is computed with shortcuts:
-// distance_polygon_to_polygon_2d() skips obstacle edges that cannot be the closest ones (starting with the
-// one that was closest in the last query), and the obstacle edges skip their numeric Jacobian where the
-// obstacle is out of reach. A shortcut that skips too much gives
+// distance_polygon_to_polygon_2d() skips obstacle edges that cannot be the closest ones (whole runs of them
+// by their common box, starting with the edge that was closest in the last query), and the obstacle edges
+// skip their numeric Jacobian where the obstacle is out of reach. A shortcut that skips too much gives
 // a too large distance or a zero gradient, and the band no longer avoids the obstacle.
 
 #include <gtest/gtest.h>
@@ -98,7 +98,11 @@ TEST(PolygonDistance, boundedDistanceIsExactBelowTheBound)
     const Point2dContainer obstacle = randomObstacle(rng);
     const double max_dist = bound(rng);
     const double expected = pairwiseEdgeDistance(robot, obstacle);
-    const double dist = teb_local_planner::distance_polygon_to_polygon_2d(robot, obstacle, max_dist, &closest_edge);
+    // every second scene with the boxes of runs of obstacle edges, as PolygonObstacle asks
+    teb_local_planner::PolygonEdgeBoxes edge_boxes;
+    edge_boxes.update(obstacle);
+    const double dist = teb_local_planner::distance_polygon_to_polygon_2d(robot, obstacle, max_dist, &closest_edge,
+                                                                         i % 2 ? &edge_boxes : nullptr);
     if (expected < max_dist)
     {
       ++below;

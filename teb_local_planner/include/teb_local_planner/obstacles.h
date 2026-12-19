@@ -1012,7 +1012,7 @@ public:
   // implements getMinimumDistanceUpTo() of the base class
   virtual double getMinimumDistanceUpTo(const Point2dContainer& polygon, double max_dist, int* hint = nullptr) const
   {
-    return distance_polygon_to_polygon_2d(polygon, vertices_, max_dist, hint);
+    return distance_polygon_to_polygon_2d(polygon, vertices_, max_dist, hint, finalized_ ? &edge_boxes_ : nullptr);
   }
 
   // implements getMinimumDistanceLowerBound() of the base class: the distance to the bounding box
@@ -1121,6 +1121,7 @@ public:
     fixPolygonClosure();
     calcCentroid();
     calcBoundingBox();
+    edge_boxes_.update(vertices_);
     finalized_ = true;
   }
   
@@ -1161,6 +1162,7 @@ protected:
   Eigen::Vector2d centroid_; //!< Store the centroid coordinates of the polygon (@see calcCentroid)
   Eigen::Vector2d bounding_box_min_; //!< Lower corner of the bounding box, valid while finalized_ (@see calcBoundingBox)
   Eigen::Vector2d bounding_box_max_; //!< Upper corner of the bounding box, valid while finalized_ (@see calcBoundingBox)
+  PolygonEdgeBoxes edge_boxes_; //!< Boxes of runs of edges, valid while finalized_ (@see getMinimumDistanceUpTo)
   
   bool finalized_; //!< Flat that keeps track if the polygon was finalized after adding all vertices
   
