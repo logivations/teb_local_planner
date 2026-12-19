@@ -68,11 +68,14 @@ bool ControlLatencyPredictor::wheelFlips(double t, double window, double measure
   bool forward = measured_v >= kMinDirectionSpeed;
   bool reverse = measured_v <= -kMinDirectionSpeed;
   bool steered = false;
-  // the command in effect at t - window and every later one
+  // The command in effect at t - window and every later one (all of them when none is that old).
+  // By position in the queue: the addresses of deque elements are not ordered across its blocks.
   const Command* first = commandAt(t - window);
+  bool within_window = first == nullptr;
   for (const Command& c : commands_)
   {
-    if (first ? &c < first : c.t < t - window)
+    within_window = within_window || &c == first;
+    if (!within_window)
       continue;
     forward = forward || c.v >= kMinDirectionSpeed;
     reverse = reverse || c.v <= -kMinDirectionSpeed;
