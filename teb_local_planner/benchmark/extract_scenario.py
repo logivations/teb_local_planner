@@ -4,9 +4,14 @@
 One cycle per recorded /cmd_vel (= one computeVelocityCommands of the drive): robot pose in odom,
 measured twist, map->odom, and the newest /global_plan (TEB's own pruned plan, map frame) and
 /obstacles (odom frame) before it. Text output, read by teb_bench.
+
+    extract_scenario.py drive.mcap drive.scn [--window START END]...
+
+--window keeps the cycles between two unix times (several windows: e.g. the stretches one controller
+drove, which the bag does not tell apart: every TEB controller publishes the same topics).
 """
+import argparse
 import math
-import sys
 
 from mcap_ros2.reader import read_ros2_messages
 
@@ -16,7 +21,12 @@ def yaw(q):
 
 
 def main():
-    bag, out = sys.argv[1], sys.argv[2]
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("bag")
+    parser.add_argument("out")
+    parser.add_argument("--window", nargs=2, type=float, action="append", metavar=("START", "END"))
+    args = parser.parse_args()
+    bag, out = args.bag, args.out
     topics = ["/tf", "/odometry/filtered", "/obstacles", "/global_plan", "/cmd_vel"]
     map_odom = odom_base = vel = None
     plan = obst = None
@@ -41,6 +51,9 @@ def main():
                 plan, plan_id = r, plan_id + 1
             elif t == "/cmd_vel":
                 if None in (map_odom, odom_base, vel, plan) or not plan.poses:
+                    continue
+                stamp = m.log_time_ns * 1e-9
+                if args.window and not any(start <= stamp <= end for start, end in args.window):
                     continue
                 f.write("CYCLE %.6f\n" % (m.log_time_ns * 1e-9))
                 f.write("MAP_ODOM %.6f %.6f %.6f\n" % map_odom)

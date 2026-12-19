@@ -332,6 +332,22 @@ int main(int argc, char** argv)
               [&] { double s = 0; for (double ms : all) s += ms; return s / all.size(); }(), percentile(all, 0.5),
               percentile(all, 0.9), percentile(all, 0.99), percentile(all, 1.0));
   std::printf("commands of the last run: sum|v| %.6f  sum|omega| %.6f\n", sum_v, sum_omega);
+  // every run starts with a fresh plugin and gets the same inputs: the same commands are expected
+  for (std::size_t r = 1; r < runs.size(); ++r)
+  {
+    std::size_t differing = 0, first = n;
+    for (std::size_t i = 0; i < n; ++i)
+      if (runs[r][i].v != runs[0][i].v || runs[r][i].omega != runs[0][i].omega)
+      {
+        ++differing;
+        first = std::min(first, i);
+      }
+    if (differing > 0)
+      std::printf("run %zu differs from run 1 in %zu cycles, first in cycle %zu: v %.17g vs %.17g, omega %.17g vs %.17g\n",
+                  r + 1, differing, first, runs[r][first].v, runs[0][first].v, runs[r][first].omega, runs[0][first].omega);
+    else
+      std::printf("run %zu: commands identical to run 1\n", r + 1);
+  }
 #ifdef TEB_PROFILING
   std::printf("stages of the last run [ms per cycle] (nested: ros.plan > plan.* > build.* / optimize.*):\n");
   for (const auto& stage : teb_local_planner::profiling::stages())

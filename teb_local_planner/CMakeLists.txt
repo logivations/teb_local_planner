@@ -171,10 +171,10 @@ if(BUILD_TESTING)
   find_package(fmt REQUIRED)  # used by the nav2_ros_common headers
   target_link_libraries(control_latency_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
   ament_target_dependencies(control_latency_test ${ament_dependencies})
-  # shortcuts of the obstacle penalties: pruned polygon distance, Jacobian skipped out of reach
-  ament_add_gtest(obstacle_distance_test test/obstacle_distance_test.cpp TIMEOUT 120)
-  target_link_libraries(obstacle_distance_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
-  ament_target_dependencies(obstacle_distance_test ${ament_dependencies})
+  # what makes the cost evaluations cheap: pruned polygon distance, Jacobian skipped out of reach, kept cos / sin
+  ament_add_gtest(optimization_shortcuts_test test/optimization_shortcuts_test.cpp TIMEOUT 120)
+  target_link_libraries(optimization_shortcuts_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
+  ament_target_dependencies(optimization_shortcuts_test ${ament_dependencies})
   # header-only ladder math of the field speed limit (field_speed_limit.h), no ROS / g2o needed
   ament_add_gtest(field_speed_limit_test test/field_speed_limit_test.cpp)
   # header-only acceleration feed-forward decision (accel_feedforward.h), no ROS / g2o needed

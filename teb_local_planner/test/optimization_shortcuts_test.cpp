@@ -1,8 +1,11 @@
-// The obstacle penalties take most of the control cycle, so their distance is computed with shortcuts:
-// distance_polygon_to_polygon_2d() skips obstacle edges that cannot be the closest ones (whole runs of them
-// by their common box, starting with the edge that was closest in the last query), and the obstacle edges
-// skip their numeric Jacobian where the obstacle is out of reach. A shortcut that skips too much gives
-// a too large distance or a zero gradient, and the band no longer avoids the obstacle.
+// The control cycle is the g2o optimization, and the optimization is evaluations of the cost functions (up to
+// 22 per edge and step for the numeric Jacobians). What makes them cheap must not change their value:
+// - distance_polygon_to_polygon_2d() skips obstacle edges that cannot be the closest ones (whole runs of them
+//   by their common box, starting with the edge that was closest in the last query), and the obstacle edges
+//   skip their numeric Jacobian where the obstacle is out of reach. A shortcut that skips too much gives a too
+//   large distance or a zero gradient, and the band no longer avoids the obstacle.
+// - VertexPose keeps cos and sin of its orientation. A value kept too long turns the direction terms of the
+//   velocity, acceleration and kinematics edges towards the old heading.
 
 #include <gtest/gtest.h>
 
@@ -15,6 +18,7 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include "teb_local_planner/distance_calculations.h"
+#include "teb_local_planner/g2o_types/vertex_pose.h"
 #include "teb_local_planner/obstacles.h"
 #include "teb_local_planner/optimal_planner.h"
 #include "teb_local_planner/robot_footprint_model.h"
@@ -155,6 +159,33 @@ TEST(PolygonDistance, footprintModelDistanceIsExactBelowTheBound)
   }
   EXPECT_GT(below, 1000);
   EXPECT_GT(beyond, 1000);
+}
+
+// The orientation of a pose vertex changes through g2o (oplus of an optimization step or of the numeric
+// differentiation, push / pop around it, setEstimate) and through the references TEB writes to.
+TEST(VertexPose, cosAndSinFollowTheOrientation)
+{
+  teb_local_planner::VertexPose vertex(1.0, 2.0, 0.3);
+  const auto expectCurrent = [&vertex](const char* after) {
+    EXPECT_EQ(vertex.cosTheta(), std::cos(vertex.theta())) << after;
+    EXPECT_EQ(vertex.sinTheta(), std::sin(vertex.theta())) << after;
+  };
+  expectCurrent("construction");
+  const double step[3] = {0.0, 0.0, 1e-9};
+  vertex.push();
+  vertex.oplus(step);
+  expectCurrent("oplus by the step of the numeric differentiation");
+  vertex.pop();
+  expectCurrent("pop");
+  EXPECT_EQ(vertex.theta(), 0.3);
+  vertex.setEstimate(teb_local_planner::PoseSE2(0.0, 0.0, -2.0));
+  expectCurrent("setEstimate");
+  vertex.theta() = 1.2;
+  expectCurrent("write through theta()");
+  vertex.pose().theta() = -0.0;
+  EXPECT_TRUE(std::signbit(vertex.sinTheta()));  // sin(-0) is -0: the value of exactly this orientation
+  vertex.pose() = teb_local_planner::PoseSE2(3.0, 4.0, 2.5);
+  expectCurrent("write through pose()");
 }
 
 // GeneralFollowPath (amr_bringup navigation/params.yaml) as far as the obstacle penalties go

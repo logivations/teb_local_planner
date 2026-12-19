@@ -50,7 +50,7 @@ inline void fieldSegmentVelocity(const VertexPose* conf1, const VertexPose* conf
     dist = fabs( angle_diff * radius ); // actual arg length!
   }
 
-  const double proj = deltaS.x()*cos(conf1->theta()) + deltaS.y()*sin(conf1->theta());
+  const double proj = deltaS.x()*conf1->cosTheta() + deltaS.y()*conf1->sinTheta();
   vel = (proj >= 0 ? dist : -dist) / deltaT->estimate();
   omega = angle_diff / deltaT->estimate();
 }

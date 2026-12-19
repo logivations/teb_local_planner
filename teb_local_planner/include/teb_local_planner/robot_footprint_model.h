@@ -46,6 +46,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <limits>
 
 namespace teb_local_planner
 {
@@ -903,8 +905,18 @@ private:
   void transformToWorld(const PoseSE2& current_pose, Point2dContainer& polygon_world) const
   {
     polygon_world.resize(vertices_.size());
-    double cos_th = std::cos(current_pose.theta());
-    double sin_th = std::sin(current_pose.theta());
+    // cos and sin of the last orientation of this thread: the numeric Jacobian of an obstacle edge asks for
+    // seven poses, five of them with the same orientation (same bits: -0 is not 0)
+    static thread_local double last_theta = std::numeric_limits<double>::quiet_NaN();
+    static thread_local double cos_th = std::numeric_limits<double>::quiet_NaN();
+    static thread_local double sin_th = std::numeric_limits<double>::quiet_NaN();
+    const double theta = current_pose.theta();
+    if (std::memcmp(&theta, &last_theta, sizeof(double)) != 0)
+    {
+      last_theta = theta;
+      cos_th = std::cos(theta);
+      sin_th = std::sin(theta);
+    }
     for (std::size_t i=0; i<vertices_.size(); ++i)
     {
       polygon_world[i].x() = current_pose.x() + cos_th * vertices_[i].x() - sin_th * vertices_[i].y();
