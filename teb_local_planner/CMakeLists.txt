@@ -75,6 +75,7 @@ include_directories(
 add_library(teb_local_planner SHARED
    src/timed_elastic_band.cpp
    src/optimal_planner.cpp
+   src/teb_levenberg.cpp
    src/obstacles.cpp
    src/visualization.cpp
    src/recovery_behaviors.cpp

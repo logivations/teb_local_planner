@@ -268,4 +268,28 @@ TEST_F(ObstacleEdges, bandIgnoresAPolygonBeyondTheInflationDistance)
   EXPECT_NEAR(clearance, 1.5, 1e-3);
 }
 
+// The divergence check compares the chi2 of the optimized band with divergence_detection_max_chi_squared. It no
+// longer comes from g2o's batch statistics (switched off, TebLevenberg keeps the chi2): without it the check
+// would never fire.
+using DivergenceCheck = ObstacleEdges;
+TEST_F(DivergenceCheck, seesTheChi2OfTheOptimizedBand)
+{
+  teb_local_planner::TebConfig cfg;
+  configureGeneralFollowPath(cfg);
+  cfg.recovery.divergence_detection_enable = true;
+  teb_local_planner::ObstContainer obstacles;
+  teb_local_planner::ViaPointContainer via_points;
+  auto visualization = std::make_shared<teb_local_planner::TebVisualization>(node_, cfg);
+  visualization->on_configure();
+  teb_local_planner::TebOptimalPlanner planner(node_, cfg, &obstacles, visualization, &via_points);
+  geometry_msgs::msg::Twist start_vel;
+  ASSERT_TRUE(planner.plan(teb_local_planner::PoseSE2(0, 0, 0), teb_local_planner::PoseSE2(8, 0, 0), &start_vel, false));
+
+  // the time-optimal edges alone give a chi2 above zero
+  cfg.recovery.divergence_detection_max_chi_squared = 1e-9;
+  EXPECT_TRUE(planner.hasDiverged());
+  cfg.recovery.divergence_detection_max_chi_squared = 1e9;
+  EXPECT_FALSE(planner.hasDiverged());
+}
+
 }  // namespace

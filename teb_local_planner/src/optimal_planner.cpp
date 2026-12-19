@@ -180,9 +180,11 @@ std::shared_ptr<g2o::SparseOptimizer> TebOptimalPlanner::initOptimizer()
   auto linearSolver = std::make_unique<TEBLinearSolver>(); // see typedef in optimization.h
   linearSolver->setBlockOrdering(true);
   auto blockSolver = std::make_unique<TEBBlockSolver>(std::move(linearSolver));
-  g2o::OptimizationAlgorithmLevenberg* solver = new g2o::OptimizationAlgorithmLevenberg(std::move(blockSolver));
+  levenberg_ = new TebLevenberg(std::move(blockSolver));
 
-  optimizer->setAlgorithm(solver);
+  optimizer->setAlgorithm(levenberg_);
+  // TebLevenberg keeps the chi2 the divergence check needs (g2o's statistics evaluate all errors once more per iteration)
+  optimizer->setComputeBatchStatistics(false);
   
   optimizer->initMultiThreading(); // required for >Eigen 3.1
   
@@ -349,7 +351,8 @@ bool TebOptimalPlanner::buildGraph(double weight_multiplier)
     return false;
   }
 
-  optimizer_->setComputeBatchStatistics(cfg_->recovery.divergence_detection_enable);
+  if (!cfg_->recovery.divergence_detection_enable)
+    has_batch_chi2_ = false;  // g2o clears its batch statistics when they are switched off
   
   // add TEB vertices
   AddTEBVertices();
@@ -417,6 +420,13 @@ bool TebOptimalPlanner::optimizeGraph(int no_iterations,bool clear_after)
   {
     TEB_PROFILE_SCOPE("optimize.iterations");
     iter = optimizer_->optimize(no_iterations);
+  }
+  if (iter >= 0)
+  {
+    // what g2o's batch statistics would hold (optimize() starts them anew unless it returns -1): one entry
+    // per requested iteration with the chi2 after it, entries of iterations not run are zero
+    has_batch_chi2_ = cfg_->recovery.divergence_detection_enable && no_iterations > 0;
+    batch_chi2_ = iter == no_iterations ? levenberg_->chi2() : 0.0;
   }
 
   // Save Hessian for visualization
@@ -1109,23 +1119,18 @@ void TebOptimalPlanner::AddEdgesVelocityObstacleRatio()
 bool TebOptimalPlanner::hasDiverged() const
 {
 
-  auto stats_vector = optimizer_->batchStatistics();
-
   // No statistics yet
-  if (stats_vector.empty())
+  if (!has_batch_chi2_)
     return false;
 
-  // Grab the statistics of the final iteration
-  const auto last_iter_stats = stats_vector.back();
-
-  // publish chi2
-  visualization_->publishChi2(last_iter_stats.chi2);
+  // chi2 after the final iteration
+  visualization_->publishChi2(batch_chi2_);
 
   // Return if divergence detection is not active
   if (!cfg_->recovery.divergence_detection_enable)
     return false;
 
-  return last_iter_stats.chi2 > cfg_->recovery.divergence_detection_max_chi_squared;
+  return batch_chi2_ > cfg_->recovery.divergence_detection_max_chi_squared;
 }
 
 void TebOptimalPlanner::computeCurrentCost(double obst_cost_scale, double viapoint_cost_scale, bool alternative_time_cost)

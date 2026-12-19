@@ -56,6 +56,7 @@
 #include "g2o/core/factory.h"
 #include "g2o/core/optimization_algorithm_gauss_newton.h"
 #include "g2o/core/optimization_algorithm_levenberg.h"
+#include "teb_local_planner/teb_levenberg.h"
 #include "g2o/solvers/csparse/linear_solver_csparse.h"
 #include "g2o/solvers/cholmod/linear_solver_cholmod.h"
 
@@ -732,6 +733,10 @@ protected:
   TimedElasticBand teb_; //!< Actual trajectory object
   RobotFootprintModelPtr robot_model_; //!< Robot model
   std::shared_ptr<g2o::SparseOptimizer> optimizer_; //!< g2o optimizer for trajectory optimization
+  TebLevenberg* levenberg_{nullptr}; //!< optimization algorithm of optimizer_ (owned by it)
+  //! chi2 the divergence check reads: g2o's batch statistics of the last optimizer run (see hasDiverged())
+  bool has_batch_chi2_{false};
+  double batch_chi2_{0.0};
   std::pair<bool, geometry_msgs::msg::Twist> vel_start_; //!< Store the initial velocity at the start pose
   std::pair<bool, geometry_msgs::msg::Twist> vel_goal_; //!< Store the final velocity at the goal pose
 
