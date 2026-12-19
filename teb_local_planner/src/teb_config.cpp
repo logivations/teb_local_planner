@@ -79,6 +79,7 @@ void TebConfig::declareParameters(const nav2::LifecycleNode::SharedPtr nh, const
   declare_parameter_if_not_declared(nh, name + "." + "max_vel_theta", rclcpp::ParameterValue(robot.max_vel_theta));
   declare_parameter_if_not_declared(nh, name + "." + "acc_lim_x", rclcpp::ParameterValue(robot.acc_lim_x));
   declare_parameter_if_not_declared(nh, name + "." + "loaded_acc_lim_x", rclcpp::ParameterValue(robot.loaded_acc_lim_x));
+  declare_parameter_if_not_declared(nh, name + "." + "dec_lim_x", rclcpp::ParameterValue(robot.base_dec_lim_x));
   declare_parameter_if_not_declared(nh, name + "." + "loaded_topic", rclcpp::ParameterValue(robot.loaded_topic));
   declare_parameter_if_not_declared(nh, name + "." + "acc_lim_y", rclcpp::ParameterValue(robot.acc_lim_y));
   declare_parameter_if_not_declared(nh, name + "." + "acc_lim_theta", rclcpp::ParameterValue(robot.acc_lim_theta));
@@ -235,6 +236,7 @@ void TebConfig::loadRosParamFromNodeHandle(const nav2::LifecycleNode::SharedPtr 
   nh->get_parameter_or(name + "." + "max_vel_theta", robot.base_max_vel_theta, robot.base_max_vel_theta);
   nh->get_parameter_or(name + "." + "acc_lim_x", robot.base_acc_lim_x, robot.base_acc_lim_x);
   nh->get_parameter_or(name + "." + "loaded_acc_lim_x", robot.loaded_acc_lim_x, robot.loaded_acc_lim_x);
+  nh->get_parameter_or(name + "." + "dec_lim_x", robot.base_dec_lim_x, robot.base_dec_lim_x);
   nh->get_parameter_or(name + "." + "loaded_topic", robot.loaded_topic, robot.loaded_topic);
   updateAccLimX();
   nh->get_parameter_or(name + "." + "acc_lim_y", robot.acc_lim_y, robot.acc_lim_y);
@@ -542,6 +544,9 @@ rcl_interfaces::msg::SetParametersResult
         updateAccLimX();
       } else if (name == node_name + ".loaded_acc_lim_x") {
         robot.loaded_acc_lim_x = parameter.as_double();
+        updateAccLimX();
+      } else if (name == node_name + ".dec_lim_x") {
+        robot.base_dec_lim_x = parameter.as_double();
         updateAccLimX();
       } else if (name == node_name + ".acc_lim_y") {
         robot.acc_lim_y = parameter.as_double();
@@ -927,6 +932,9 @@ void TebConfig::checkParameters() const
 
   if (robot.loaded_acc_lim_x < 0.0 || (robot.loaded_acc_lim_x > 0.0 && robot.loaded_acc_lim_x <= optim.penalty_epsilon))
     RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: loaded_acc_lim_x must be 0 (off) or above penalty_epsilon, otherwise the bound while loaded is negative. Undefined behavior...");
+
+  if (robot.base_dec_lim_x < 0.0 || (robot.base_dec_lim_x > 0.0 && robot.base_dec_lim_x <= optim.penalty_epsilon))
+    RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: dec_lim_x must be 0 (brake with acc_lim_x) or above penalty_epsilon, otherwise the braking bound is negative. Undefined behavior...");
   
   if (robot.acc_lim_theta <= optim.penalty_epsilon)
     RCLCPP_WARN(logger_, "TebLocalPlannerROS() Param Warning: acc_lim_theta <= penalty_epsilon. The resulting bound is negative. Undefined behavior... Change at least one of them!");

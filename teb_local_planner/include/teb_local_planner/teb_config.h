@@ -117,6 +117,8 @@ public:
     double acc_lim_x; //!< Maximum translational acceleration of the robot (in force: base_acc_lim_x, lowered to loaded_acc_lim_x while loaded)
     double base_acc_lim_x; //!< Configured acc_lim_x
     double loaded_acc_lim_x; //!< acc_lim_x while the robot carries a load (loaded_topic); 0 = no change
+    double dec_lim_x; //!< Separate translational braking limit in force (speed magnitude decreasing): base_dec_lim_x, lowered to loaded_acc_lim_x while loaded; 0 = brake with acc_lim_x (use TebConfig::decLimX())
+    double base_dec_lim_x; //!< Configured dec_lim_x; 0 = no separate braking limit
     std::string loaded_topic; //!< Latched std_msgs/Bool: true while the robot carries a load; empty = off. Read at startup.
     bool loaded = false; //!< Last state on loaded_topic
     double acc_lim_y; //!< Maximum strafing acceleration of the robot
@@ -315,6 +317,8 @@ public:
     robot.acc_lim_x = 0.5;
     robot.base_acc_lim_x = robot.acc_lim_x;
     robot.loaded_acc_lim_x = 0.0;
+    robot.base_dec_lim_x = 0.0;
+    robot.dec_lim_x = 0.0;
     robot.loaded_topic = "";
     robot.acc_lim_y = 0.5;
     robot.acc_lim_theta = 0.5;
@@ -472,13 +476,25 @@ public:
   void checkDeprecated(const nav2::LifecycleNode::SharedPtr nh, const std::string name) const;
   
   /**
-   * @brief Set robot.acc_lim_x from base_acc_lim_x, loaded_acc_lim_x and the load state. Call with
-   * configMutex() held.
+   * @brief Set robot.acc_lim_x and robot.dec_lim_x from base_acc_lim_x, base_dec_lim_x,
+   * loaded_acc_lim_x and the load state. Call with configMutex() held.
    */
   void updateAccLimX()
   {
-    robot.acc_lim_x = (robot.loaded && robot.loaded_acc_lim_x > 0.0) ?
+    const bool loaded_limit = robot.loaded && robot.loaded_acc_lim_x > 0.0;
+    robot.acc_lim_x = loaded_limit ?
       std::min(robot.base_acc_lim_x, robot.loaded_acc_lim_x) : robot.base_acc_lim_x;
+    robot.dec_lim_x = (robot.base_dec_lim_x > 0.0 && loaded_limit) ?
+      std::min(robot.base_dec_lim_x, robot.loaded_acc_lim_x) : robot.base_dec_lim_x;
+  }
+
+  /**
+   * @brief Translational braking limit to plan with: dec_lim_x, or acc_lim_x when no separate
+   * braking limit is set (0).
+   */
+  double decLimX() const
+  {
+    return robot.dec_lim_x > 0.0 ? robot.dec_lim_x : robot.acc_lim_x;
   }
 
   /**

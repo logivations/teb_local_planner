@@ -134,7 +134,8 @@ public:
     const double acc_lin  = (vel2 - vel1)*2 / ( dt1->dt() + dt2->dt() );
    
 
-    _error[0] = penaltyBoundToInterval(acc_lin,cfg_->robot.acc_lim_x,cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundAccelerationX(acc_lin, 0.5*(vel1 + vel2), cfg_->robot.acc_lim_x,
+                                          cfg_->decLimX(), cfg_->optim.penalty_epsilon);
     
     // ANGULAR ACCELERATION
     const double omega1 = angle_diff1 / dt1->dt();
@@ -329,7 +330,8 @@ public:
     
     const double acc_lin  = (vel2 - vel1) / dt->dt();
     
-    _error[0] = penaltyBoundToInterval(acc_lin,cfg_->robot.acc_lim_x,cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundAccelerationX(acc_lin, 0.5*(vel1 + vel2), cfg_->robot.acc_lim_x,
+                                          cfg_->decLimX(), cfg_->optim.penalty_epsilon);
     
     // ANGULAR ACCELERATION
     const double omega1 = _measurement->angular.z;
@@ -421,7 +423,8 @@ public:
     
     const double acc_lin  = (vel2 - vel1) / dt->dt();
 
-    _error[0] = penaltyBoundToInterval(acc_lin,cfg_->robot.acc_lim_x,cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundAccelerationX(acc_lin, 0.5*(vel1 + vel2), cfg_->robot.acc_lim_x,
+                                          cfg_->decLimX(), cfg_->optim.penalty_epsilon);
     
     // ANGULAR ACCELERATION
     const double omega1 = angle_diff / dt->dt();
@@ -519,7 +522,8 @@ public:
     double acc_x  = (vel2_x - vel1_x)*2 / dt12;
     double acc_y  = (vel2_y - vel1_y)*2 / dt12;
    
-    _error[0] = penaltyBoundToInterval(acc_x,cfg_->robot.acc_lim_x,cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundAccelerationX(acc_x, 0.5*(vel1_x + vel2_x), cfg_->robot.acc_lim_x,
+                                          cfg_->decLimX(), cfg_->optim.penalty_epsilon);
     _error[1] = penaltyBoundToInterval(acc_y,cfg_->robot.acc_lim_y,cfg_->optim.penalty_epsilon);
     
     // ANGULAR ACCELERATION
@@ -602,7 +606,8 @@ public:
     double acc_lin_x  = (vel2_x - vel1_x) / dt->dt();
     double acc_lin_y  = (vel2_y - vel1_y) / dt->dt();
     
-    _error[0] = penaltyBoundToInterval(acc_lin_x,cfg_->robot.acc_lim_x,cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundAccelerationX(acc_lin_x, 0.5*(vel1_x + vel2_x), cfg_->robot.acc_lim_x,
+                                          cfg_->decLimX(), cfg_->optim.penalty_epsilon);
     _error[1] = penaltyBoundToInterval(acc_lin_y,cfg_->robot.acc_lim_y,cfg_->optim.penalty_epsilon);
     
     // ANGULAR ACCELERATION
@@ -694,7 +699,8 @@ public:
     double acc_lin_x  = (vel2_x - vel1_x) / dt->dt();
     double acc_lin_y  = (vel2_y - vel1_y) / dt->dt();
 
-    _error[0] = penaltyBoundToInterval(acc_lin_x,cfg_->robot.acc_lim_x,cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundAccelerationX(acc_lin_x, 0.5*(vel1_x + vel2_x), cfg_->robot.acc_lim_x,
+                                          cfg_->decLimX(), cfg_->optim.penalty_epsilon);
     _error[1] = penaltyBoundToInterval(acc_lin_y,cfg_->robot.acc_lim_y,cfg_->optim.penalty_epsilon);
     
     // ANGULAR ACCELERATION
