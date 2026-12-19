@@ -220,23 +220,28 @@ struct TebAssertionFailureException : public std::runtime_error
         throw TebAssertionFailureException(msg); \
     }
 
+//! Report a failed TEB_ASSERT_MSG: kept out of line, so that the check itself is a compare and a branch
+template<typename ...ARGS>
+[[gnu::cold, gnu::noinline]] void teb_assert_msg_fail(ARGS ...args) {
+    char arg_string[1024];
+    std::sprintf(arg_string, args..., "");
+    const std::string msg(arg_string);
+    throw TebAssertionFailureException(msg);
+}
+
+// The assertions are active in every build type and sit in the cost functions of the optimization
+// (several hundred thousand evaluations per second): the passing case has to be inlined.
 template<typename T, typename ...ARGS, typename std::enable_if_t<std::is_arithmetic<T>::value>* = nullptr>
-void teb_assert_msg_impl(const T expression, ARGS ...args) {
-    if(expression == 0) {
-        char arg_string[1024];
-        std::sprintf(arg_string, args..., "");
-        const std::string msg(arg_string);
-        throw TebAssertionFailureException(msg);
+[[gnu::always_inline]] inline void teb_assert_msg_impl(const T expression, ARGS ...args) {
+    if(__builtin_expect(expression == 0, 0)) {
+        teb_assert_msg_fail(args...);
     }
 }
 
 template<typename T, typename ...ARGS, typename std::enable_if_t<std::is_pointer<T>::value>* = nullptr>
-void teb_assert_msg_impl(const T expression, ARGS ...args) {
-    if(expression == nullptr) {
-        char arg_string[1024];
-        std::sprintf(arg_string, args..., "");
-        const std::string msg(arg_string);
-        throw TebAssertionFailureException(msg);
+[[gnu::always_inline]] inline void teb_assert_msg_impl(const T expression, ARGS ...args) {
+    if(__builtin_expect(expression == nullptr, 0)) {
+        teb_assert_msg_fail(args...);
     }
 }
 

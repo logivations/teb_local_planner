@@ -23,7 +23,7 @@ namespace teb_local_planner
  * @see TebOptimalPlanner::AddEdgesObstacles, TebOptimalPlanner::EdgeInflatedObstacle
  * @remarks Do not forget to call setTebConfig() and setObstacle()
  */
-class EdgeVelocityObstacleRatio : public BaseTebMultiEdge<2, const Obstacle*>
+class EdgeVelocityObstacleRatio : public BaseTebFixedSizedEdge<2, const Obstacle*, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
 
@@ -34,7 +34,6 @@ public:
     robot_model_(nullptr)
   {
     // The three vertices are two poses and one time difference
-    this->resize(3); // Since we derive from a g2o::BaseMultiEdge, set the desired number of vertices
   }
 
   /**

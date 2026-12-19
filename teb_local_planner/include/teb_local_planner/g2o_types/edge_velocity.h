@@ -74,7 +74,7 @@ namespace teb_local_planner
  * @see TebOptimalPlanner::AddEdgesVelocity
  * @remarks Do not forget to call setTebConfig()
  */  
-class EdgeVelocity : public BaseTebMultiEdge<2, double>
+class EdgeVelocity : public BaseTebFixedSizedEdge<2, double, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
   
@@ -83,7 +83,6 @@ public:
    */	      
   EdgeVelocity()
   {
-    this->resize(3); // Since we derive from a g2o::BaseMultiEdge, set the desired number of vertices
   }
   
   /**
@@ -220,7 +219,7 @@ public:
  * @see TebOptimalPlanner::AddEdgesVelocity
  * @remarks Do not forget to call setTebConfig()
  */  
-class EdgeVelocityHolonomic : public BaseTebMultiEdge<3, double>
+class EdgeVelocityHolonomic : public BaseTebFixedSizedEdge<3, double, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
   
@@ -229,7 +228,6 @@ public:
    */       
   EdgeVelocityHolonomic()
   {
-    this->resize(3); // Since we derive from a g2o::BaseMultiEdge, set the desired number of vertices
   }
   
   /**

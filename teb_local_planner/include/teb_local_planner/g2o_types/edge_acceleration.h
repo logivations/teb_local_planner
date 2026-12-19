@@ -74,7 +74,7 @@ namespace teb_local_planner
  * @remarks Do not forget to call setTebConfig()
  * @remarks Refer to EdgeAccelerationStart() and EdgeAccelerationGoal() for defining boundary values!
  */    
-class EdgeAcceleration : public BaseTebMultiEdge<2, double>
+class EdgeAcceleration : public BaseTebFixedSizedEdge<2, double, VertexPose, VertexPose, VertexPose, VertexTimeDiff, VertexTimeDiff>
 {
 public:
 
@@ -83,7 +83,6 @@ public:
    */ 
   EdgeAcceleration()
   {
-    this->resize(5);
   }
     
   /**
@@ -287,7 +286,7 @@ public:
  * @remarks Do not forget to call setTebConfig()
  * @remarks Refer to EdgeAccelerationGoal() for defining boundary values at the end of the trajectory!
  */      
-class EdgeAccelerationStart : public BaseTebMultiEdge<2, const geometry_msgs::msg::Twist*>
+class EdgeAccelerationStart : public BaseTebFixedSizedEdge<2, const geometry_msgs::msg::Twist*, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
 
@@ -297,7 +296,6 @@ public:
   EdgeAccelerationStart()
   {
     _measurement = NULL;
-    this->resize(3);
   }
   
   
@@ -379,7 +377,7 @@ public:
  * @remarks Do not forget to call setTebConfig()
  * @remarks Refer to EdgeAccelerationStart() for defining boundary (initial) values at the end of the trajectory
  */  
-class EdgeAccelerationGoal : public BaseTebMultiEdge<2, const geometry_msgs::msg::Twist*>
+class EdgeAccelerationGoal : public BaseTebFixedSizedEdge<2, const geometry_msgs::msg::Twist*, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
 
@@ -389,7 +387,6 @@ public:
   EdgeAccelerationGoal()
   {
     _measurement = NULL;
-    this->resize(3);
   }
   
 
@@ -472,7 +469,7 @@ public:
  * @remarks Do not forget to call setTebConfig()
  * @remarks Refer to EdgeAccelerationHolonomicStart() and EdgeAccelerationHolonomicGoal() for defining boundary values!
  */    
-class EdgeAccelerationHolonomic : public BaseTebMultiEdge<3, double>
+class EdgeAccelerationHolonomic : public BaseTebFixedSizedEdge<3, double, VertexPose, VertexPose, VertexPose, VertexTimeDiff, VertexTimeDiff>
 {
 public:
 
@@ -481,7 +478,6 @@ public:
    */    
   EdgeAccelerationHolonomic()
   {
-    this->resize(5);
   }
     
   /**
@@ -565,7 +561,7 @@ public:
  * @remarks Do not forget to call setTebConfig()
  * @remarks Refer to EdgeAccelerationHolonomicGoal() for defining boundary values at the end of the trajectory!
  */      
-class EdgeAccelerationHolonomicStart : public BaseTebMultiEdge<3, const geometry_msgs::msg::Twist*>
+class EdgeAccelerationHolonomicStart : public BaseTebFixedSizedEdge<3, const geometry_msgs::msg::Twist*, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
 
@@ -574,7 +570,6 @@ public:
    */   
   EdgeAccelerationHolonomicStart()
   {
-    this->resize(3);
     _measurement = NULL;
   }
     
@@ -657,7 +652,7 @@ public:
  * @remarks Do not forget to call setTebConfig()
  * @remarks Refer to EdgeAccelerationHolonomicStart() for defining boundary (initial) values at the end of the trajectory
  */  
-class EdgeAccelerationHolonomicGoal : public BaseTebMultiEdge<3, const geometry_msgs::msg::Twist*>
+class EdgeAccelerationHolonomicGoal : public BaseTebFixedSizedEdge<3, const geometry_msgs::msg::Twist*, VertexPose, VertexPose, VertexTimeDiff>
 {
 public:
 
@@ -667,7 +662,6 @@ public:
   EdgeAccelerationHolonomicGoal()
   {
     _measurement = NULL;
-    this->resize(3);
   }
   
   /**
