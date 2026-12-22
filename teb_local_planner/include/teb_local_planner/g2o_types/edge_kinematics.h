@@ -174,14 +174,18 @@ public:
  * The \e weight can be set using setInformation(): Matrix element 1,1: (Choose a very high value: ~1000). \n
  * The second equation enforces a minimum turning radius.
  * The \e weight can be set using setInformation(): Matrix element 2,2. \n
+ * The third equation penalizes backward motions, as in EdgeKinematicsDiffDrive. Upstream removed it for carlike
+ * robots (4774b4c, 2016: they need the reverse to turn), which left weight_kinematics_forward_drive without any
+ * effect here. A robot that must not reverse needs it: weight 0 leaves backward motions free. \n
+ * The \e weight can be set using setInformation(): Matrix element 3,3. \n
  * The dimension of the error / cost vector is 3: the first component represents the nonholonomic constraint cost, 
- * the second one backward-drive cost and the third one the minimum turning radius
+ * the second one the minimum turning radius and the third one the backward-drive cost
  * @see TebOptimalPlanner::AddEdgesKinematics, EdgeKinematicsDiffDrive
  * @remarks Bounding the turning radius from below is not affected by the penalty_epsilon parameter, 
  *          the user might add an extra margin to the min_turning_radius param.
  * @remarks Do not forget to call setTebConfig()
  */    
-class EdgeKinematicsCarlike : public BaseTebBinaryEdge<2, double, VertexPose, VertexPose>
+class EdgeKinematicsCarlike : public BaseTebBinaryEdge<3, double, VertexPose, VertexPose>
 {
 public:
   
@@ -223,8 +227,11 @@ public:
         _error[1] = penaltyBoundFromBelow(deltaS.norm() / fabs(angle_diff), min_radius, 0.0);
     }
     // This edge is not affected by the epsilon parameter, the user might add an exra margin to the min_turning_radius parameter.
+
+    // positive-drive-direction constraint; epsilon=0, otherwise it pushes the first bandpoints away from start
+    _error[2] = penaltyBoundFromBelow(deltaS[0] * conf1->cosTheta() + deltaS[1] * conf1->sinTheta(), 0, 0);
     
-    TEB_ASSERT_MSG(std::isfinite(_error[0]) && std::isfinite(_error[1]), "EdgeKinematicsCarlike::computeError() _error[0]=%f _error[1]=%f\n",_error[0],_error[1]);
+    TEB_ASSERT_MSG(std::isfinite(_error[0]) && std::isfinite(_error[1]) && std::isfinite(_error[2]), "EdgeKinematicsCarlike::computeError() _error[0]=%f _error[1]=%f _error[2]=%f\n",_error[0],_error[1],_error[2]);
   }
   
 public:

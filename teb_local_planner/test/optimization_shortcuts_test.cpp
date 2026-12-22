@@ -292,4 +292,51 @@ TEST_F(DivergenceCheck, seesTheChi2OfTheOptimizedBand)
   EXPECT_FALSE(planner.hasDiverged());
 }
 
+// Distance the band drives backwards, for a goal behind a carlike robot (min_turning_radius > 0): 2 m back, same heading.
+double plannedReverseDistance(const nav2::LifecycleNode::SharedPtr& node, double forward_drive_weight)
+{
+  teb_local_planner::TebConfig cfg;
+  configureGeneralFollowPath(cfg);
+  cfg.robot.min_turning_radius = 0.05;  // FoilDriving
+  cfg.robot.max_vel_x_backwards = cfg.robot.base_max_vel_x_backwards = 0.1;
+  cfg.optim.weight_kinematics_forward_drive = forward_drive_weight;
+  teb_local_planner::ObstContainer obstacles;
+  teb_local_planner::ViaPointContainer via_points;
+  teb_local_planner::TebOptimalPlanner planner(node, cfg, &obstacles, nullptr, &via_points);
+  // Out 1.5 m, turn round on the spot, back past the start, as the forward-only foil plans do (br.amr12 2026-12-18)
+  std::vector<geometry_msgs::msg::PoseStamped> plan;
+  const auto add = [&plan](double x, double y, double theta) {
+      geometry_msgs::msg::PoseStamped pose;
+      teb_local_planner::PoseSE2(x, y, theta).toPoseMsg(pose.pose);
+      plan.push_back(pose);
+    };
+  for (int i = 0; i <= 10; ++i)
+    add(0.15 * i, 0.0, 0.0);
+  for (int i = 0; i <= 16; ++i)
+    add(1.5 - 0.15 * i, 0.1, M_PI);
+  geometry_msgs::msg::Twist start_vel;
+  for (int cycle = 0; cycle < 5; ++cycle)
+    if (!planner.plan(plan, &start_vel, false))
+      return -1.0;
+  double reverse = 0.0;
+  for (int i = 0; i + 1 < planner.teb().sizePoses(); ++i)
+  {
+    const auto& from = planner.teb().Pose(i);
+    const Eigen::Vector2d step = planner.teb().Pose(i + 1).position() - from.position();
+    reverse += std::max(0.0, -step.dot(from.orientationUnitVec()));
+  }
+  return reverse;
+}
+
+// weight_kinematics_forward_drive had no effect with a min_turning_radius: 0 and 10000 planned the same band
+using CarlikeForwardDrive = ObstacleEdges;
+TEST_F(CarlikeForwardDrive, weightKeepsTheBandFromReversing)
+{
+  const double free = plannedReverseDistance(node_, 0.0);
+  const double penalized = plannedReverseDistance(node_, 10000.0);
+  EXPECT_GT(free, 0.1);
+  ASSERT_GE(penalized, 0.0);
+  EXPECT_LT(penalized, 0.05);
+}
+
 }  // namespace
