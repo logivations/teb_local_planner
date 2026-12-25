@@ -373,6 +373,22 @@ public:
    * @param dir This parameter might be RotType::left (prefer left), RotType::right (prefer right) or RotType::none (prefer none)
    */
   virtual void setPreferredTurningDir(RotType dir) {prefer_rotdir_=dir;}
+
+  /**
+   * @brief Do not ask for more distance from an obstacle than the goal itself has.
+   *
+   * With an obstacle closer to the goal than \c min_obstacle_dist, every band into the goal violates the distance.
+   * The cost pushes the poses in between back to where the distance is kept, and only the goal, which is fixed,
+   * stays: the first poses gather at the robot, millimetres apart, and the last one covers all of the way. The
+   * command comes from the first poses, so it is a creep of changing direction and steering angle. From cycle to
+   * cycle the auto resize adds and removes such poses, and a robot that cannot follow repeats the same few commands
+   * for good.
+   *
+   * With \c active the edges of such an obstacle ask for the distance the goal has from it (minus
+   * \c penalty_epsilon) instead of \c min_obstacle_dist. An obstacle closer to the goal than
+   * \c obstacle_goal_clearance_min, all other obstacles and \c inflation_dist stay as they are.
+   */
+  void setObstacleGoalClearance(bool active) override {obstacle_goal_clearance_=active;}
   
   /**
    * @brief Register the vertices and edges defined for the TEB to the g2o::Factory.
@@ -731,6 +747,7 @@ protected:
   std::vector<ObstContainer> obstacles_per_vertex_; //!< Store the obstacles associated with the n-1 initial vertices
   
   double cost_; //!< Store cost value of the current hyper-graph
+  bool obstacle_goal_clearance_{false}; //!< See setObstacleGoalClearance()
   RotType prefer_rotdir_; //!< Store whether to prefer a specific initial rotation in optimization (might be activated in case the robot oscillates)
   
   // internal objects (memory management owned)

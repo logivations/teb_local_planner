@@ -441,6 +441,18 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
   // Do not allow config changes during the following optimization step
   std::lock_guard<std::mutex> cfg_lock(cfg_->configMutex());
     
+  // Stuck right in front of the goal: do not ask for more distance from the obstacles there than the goal has
+  {
+    const double goal_dist = (robot_goal_.position() - robot_pose_.position()).norm();
+    const bool was_stuck = goal_standstill_.active();
+    const bool stuck = goal_standstill_.update(now.seconds(), goal_dist, velocity.linear.x, velocity.angular.z,
+                                               cfg_->obstacles.obstacle_goal_clearance_stand_time);
+    planner_->setObstacleGoalClearance(stuck);
+    if (stuck && !was_stuck)
+      RCLCPP_INFO(logger_, "Standing %.2f m in front of the goal: obstacles %.2f m or more from the goal only have to be as far away as from it.",
+                  goal_dist, cfg_->obstacles.obstacle_goal_clearance_min);
+  }
+
   // Now perform the actual planning
 //   bool success = planner_->plan(robot_pose_, robot_goal_, robot_vel_, cfg_->goal_tolerance.free_goal_vel); // straight line init
   bool success;
@@ -1271,6 +1283,7 @@ void TebLocalPlannerROS::cleanup() {
 
 void TebLocalPlannerROS::reset() {
   planner_->clearPlanner();
+  goal_standstill_.reset();
   std::lock_guard<std::mutex> lock(latency_predictor_mutex_);
   latency_predictor_.reset();
   return;

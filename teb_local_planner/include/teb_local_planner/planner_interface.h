@@ -182,6 +182,12 @@ public:
                   "setPreferredTurningDir() not implemented for this planner.");}
     
   /**
+   * @brief Do not ask for more distance from an obstacle than the goal itself has (see
+   *        TebOptimalPlanner::setObstacleGoalClearance). Planners without this feature ignore it.
+   */
+  virtual void setObstacleGoalClearance(bool /*active*/) {}
+
+  /**
    * @brief Visualize planner specific stuff.
    * Overwrite this method to provide an interface to perform all planner related visualizations at once.
    */ 

@@ -504,13 +504,28 @@ void TebOptimalPlanner::AddEdgesObstacles(double weight_multiplier)
 
   auto iter_obstacle = obstacles_per_vertex_.begin();
 
-  auto create_edge = [inflated, &information, &information_inflated, this] (int index, const Obstacle* obstacle) {
+  // obstacles closer to the goal than min_obstacle_dist, see setObstacleGoalClearance()
+  std::map<const Obstacle*, double> goal_clearance;
+  if (obstacle_goal_clearance_)
+  {
+    for (const ObstaclePtr& obst : *obstacles_)
+    {
+      const double dist = cfg_->robot_model->calculateDistance(teb_.BackPose(), obst.get());
+      if (dist >= cfg_->obstacles.obstacle_goal_clearance_min && dist < cfg_->obstacles.min_obstacle_dist + cfg_->optim.penalty_epsilon)
+        goal_clearance[obst.get()] = std::max(0.0, dist - cfg_->optim.penalty_epsilon);
+    }
+  }
+
+  auto create_edge = [inflated, &information, &information_inflated, &goal_clearance, this] (int index, const Obstacle* obstacle) {
+    const auto closer = goal_clearance.find(obstacle);
     if (inflated)
     {
       EdgeInflatedObstacle* dist_bandpt_obst = new EdgeInflatedObstacle;
       dist_bandpt_obst->setVertex(0,teb_.PoseVertex(index));
       dist_bandpt_obst->setInformation(information_inflated);
       dist_bandpt_obst->setParameters(*cfg_, cfg_->robot_model.get(), obstacle);
+      if (closer != goal_clearance.end())
+        dist_bandpt_obst->setMinObstacleDist(closer->second);
       optimizer_->addEdge(dist_bandpt_obst);
     }
     else
@@ -519,6 +534,8 @@ void TebOptimalPlanner::AddEdgesObstacles(double weight_multiplier)
       dist_bandpt_obst->setVertex(0,teb_.PoseVertex(index));
       dist_bandpt_obst->setInformation(information);
       dist_bandpt_obst->setParameters(*cfg_, cfg_->robot_model.get(), obstacle);
+      if (closer != goal_clearance.end())
+        dist_bandpt_obst->setMinObstacleDist(closer->second);
       optimizer_->addEdge(dist_bandpt_obst);
     };
   };

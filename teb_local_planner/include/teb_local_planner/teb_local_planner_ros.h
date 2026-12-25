@@ -52,6 +52,7 @@
 #include "teb_local_planner/visualization.h"
 #include "teb_local_planner/recovery_behaviors.h"
 #include "teb_local_planner/control_latency_predictor.h"
+#include "teb_local_planner/goal_standstill.h"
 
 // message types
 #include <nav_msgs/msg/path.hpp>
@@ -435,6 +436,7 @@ private:
   RotType last_preferred_rotdir_; //!< Store recent preferred turning direction
   geometry_msgs::msg::Twist last_cmd_; //!< Store the last control command generated in computeVelocityCommands()
   ControlLatencyPredictor latency_predictor_; //!< Predicts the start state of the plan over the control latency
+  GoalStandstill goal_standstill_; //!< Stuck right in front of the goal: obstacle_goal_clearance_stand_time
   std::mutex latency_predictor_mutex_; //!< Locks latency_predictor_ (executed commands arrive on the executor thread)
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr executed_cmd_sub_; //!< Commands the drive executes (control_latency_executed_cmd_topic)
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr loaded_sub_; //!< Load state (loaded_topic): acc_lim_x -> loaded_acc_lim_x while loaded

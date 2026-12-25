@@ -112,6 +112,8 @@ void TebConfig::declareParameters(const nav2::LifecycleNode::SharedPtr nh, const
   declare_parameter_if_not_declared(nh, name + "." + "legacy_obstacle_association", rclcpp::ParameterValue(obstacles.legacy_obstacle_association));
   declare_parameter_if_not_declared(nh, name + "." + "obstacle_association_force_inclusion_factor", rclcpp::ParameterValue(obstacles.obstacle_association_force_inclusion_factor));
   declare_parameter_if_not_declared(nh, name + "." + "obstacle_association_cutoff_factor", rclcpp::ParameterValue(obstacles.obstacle_association_cutoff_factor));
+  declare_parameter_if_not_declared(nh, name + "." + "obstacle_goal_clearance_stand_time", rclcpp::ParameterValue(obstacles.obstacle_goal_clearance_stand_time));
+  declare_parameter_if_not_declared(nh, name + "." + "obstacle_goal_clearance_min", rclcpp::ParameterValue(obstacles.obstacle_goal_clearance_min));
   declare_parameter_if_not_declared(nh, name + "." + "costmap_converter_plugin", rclcpp::ParameterValue(obstacles.costmap_converter_plugin));
   declare_parameter_if_not_declared(nh, name + "." + "costmap_converter_spin_thread", rclcpp::ParameterValue(obstacles.costmap_converter_spin_thread));
   declare_parameter_if_not_declared(nh, name + "." + "obstacle_proximity_ratio_max_vel",  rclcpp::ParameterValue(obstacles.obstacle_proximity_ratio_max_vel));
@@ -270,6 +272,8 @@ void TebConfig::loadRosParamFromNodeHandle(const nav2::LifecycleNode::SharedPtr 
   nh->get_parameter_or(name + "." + "legacy_obstacle_association", obstacles.legacy_obstacle_association, obstacles.legacy_obstacle_association);
   nh->get_parameter_or(name + "." + "obstacle_association_force_inclusion_factor", obstacles.obstacle_association_force_inclusion_factor, obstacles.obstacle_association_force_inclusion_factor);
   nh->get_parameter_or(name + "." + "obstacle_association_cutoff_factor", obstacles.obstacle_association_cutoff_factor, obstacles.obstacle_association_cutoff_factor);
+  nh->get_parameter_or(name + "." + "obstacle_goal_clearance_stand_time", obstacles.obstacle_goal_clearance_stand_time, obstacles.obstacle_goal_clearance_stand_time);
+  nh->get_parameter_or(name + "." + "obstacle_goal_clearance_min", obstacles.obstacle_goal_clearance_min, obstacles.obstacle_goal_clearance_min);
   nh->get_parameter_or(name + "." + "costmap_converter_plugin", obstacles.costmap_converter_plugin, obstacles.costmap_converter_plugin);
   nh->get_parameter_or(name + "." + "costmap_converter_spin_thread", obstacles.costmap_converter_spin_thread, obstacles.costmap_converter_spin_thread);
   nh->get_parameter_or(name + "." + "obstacle_proximity_ratio_max_vel", obstacles.obstacle_proximity_ratio_max_vel, obstacles.obstacle_proximity_ratio_max_vel);
@@ -589,6 +593,10 @@ rcl_interfaces::msg::SetParametersResult
         obstacles.obstacle_association_force_inclusion_factor = parameter.as_double();
       } else if (name == node_name + ".obstacle_association_cutoff_factor") {
         obstacles.obstacle_association_cutoff_factor = parameter.as_double();
+      } else if (name == node_name + ".obstacle_goal_clearance_stand_time") {
+        obstacles.obstacle_goal_clearance_stand_time = parameter.as_double();
+      } else if (name == node_name + ".obstacle_goal_clearance_min") {
+        obstacles.obstacle_goal_clearance_min = parameter.as_double();
       } else if (name == node_name + ".obstacle_proximity_ratio_max_vel") {
         obstacles.obstacle_proximity_ratio_max_vel = parameter.as_double();
       } else if (name == node_name + ".obstacle_proximity_lower_bound") {

@@ -106,6 +106,29 @@ acceleration edges, via `TebConfig::decLimX()`). `0` (default) brakes with `acc_
 `min(dec_lim_x, loaded_acc_lim_x)`. It only shapes the planned profile: a velocity smoother or
 collision monitor after TEB still brakes as hard as it is allowed to.
 
+## Obstacle beside the goal (Logivations)
+
+With an obstacle closer to the goal than `min_obstacle_dist`, every trajectory into the goal violates that distance. A
+robot that arrives at speed usually gets there anyway. A robot that stands (it overshot the goal, or missed its heading)
+may not start again: the obstacle cost pushes the poses in between back to where the distance is kept, only the goal is
+fixed. The first poses gather at the robot, millimetres apart, and the last one covers the whole way:
+
+```
+time to the next pose   0.05 s   0.08 s   0.18 s   0.60 s
+distance from the robot -0.005   -0.005   +0.018   +0.223 m (goal)
+```
+
+The command is read from the first `control_look_ahead_poses` poses, so it is a creep whose direction and steering angle
+change from cycle to cycle (`teb_autosize` adds and removes such poses). A drive that waits for a steady steering angle
+does not move, the planner sees the same state again, and the same few commands repeat for good.
+
+| parameter | default | |
+| --- | --- | --- |
+| `obstacle_goal_clearance_stand_time` | 0 | s, 0 = off. After standing for this long within 0.5 m of the end of the plan, an obstacle closer to the goal than `min_obstacle_dist` only has to be as far away as it is from the goal, until the goal ends or the robot is 0.6 m away |
+| `obstacle_goal_clearance_min` | 0.15 | m. An obstacle closer to the goal than this stays at `min_obstacle_dist`, as without the feature |
+
+Driving is unchanged, only a stand in front of the goal is affected. The distances are those of the `footprint_model`.
+
 ## Field speed limit (Logivations)
 
 The tricycle AMRs (one steered drive wheel at `wheelbase` from base_link) have a collision monitor

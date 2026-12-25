@@ -191,6 +191,10 @@ if(BUILD_TESTING)
   ament_add_gtest(dec_lim_test test/dec_lim_test.cpp)
   target_link_libraries(dec_lim_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
   ament_target_dependencies(dec_lim_test ${ament_dependencies})
+  # obstacle closer to the goal than min_obstacle_dist (setObstacleGoalClearance, GoalStandstill)
+  ament_add_gtest(goal_clearance_test test/goal_clearance_test.cpp)
+  target_link_libraries(goal_clearance_test teb_local_planner ${EXTERNAL_LIBS} fmt::fmt)
+  ament_target_dependencies(goal_clearance_test ${ament_dependencies})
   #ament_add_gtest(homotopy_class_planner_test
   #    test/homotopy_class_planner_test.cpp
   #)
