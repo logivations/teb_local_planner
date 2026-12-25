@@ -114,16 +114,16 @@ public:
     double dist = robot_model_->calculateDistanceUpTo(bandpt->pose(), _measurement, reach(), &obstacle_hint_);
 
     // Original obstacle cost.
-    _error[0] = penaltyBoundFromBelow(dist, cfg_->obstacles.min_obstacle_dist, cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundFromBelow(dist, minObstacleDist(), cfg_->optim.penalty_epsilon);
 
-    if (cfg_->optim.obstacle_cost_exponent != 1.0 && cfg_->obstacles.min_obstacle_dist > 0.0)
+    if (cfg_->optim.obstacle_cost_exponent != 1.0 && minObstacleDist() > 0.0)
     {
       // Optional non-linear cost. Note the max cost (before weighting) is
       // the same as the straight line version and that all other costs are
       // below the straight line (for positive exponent), so it may be
       // necessary to increase weight_obstacle and/or the inflation_weight
       // when using larger exponents.
-      _error[0] = cfg_->obstacles.min_obstacle_dist * std::pow(_error[0] / cfg_->obstacles.min_obstacle_dist, cfg_->optim.obstacle_cost_exponent);
+      _error[0] = minObstacleDist() * std::pow(_error[0] / minObstacleDist(), cfg_->optim.obstacle_cost_exponent);
     }
 
     TEB_ASSERT_MSG(std::isfinite(_error[0]), "EdgeObstacle::computeError() _error[0]=%f\n",_error[0]);
@@ -179,7 +179,7 @@ public:
    */
   double reach() const
   {
-    return cfg_->obstacles.min_obstacle_dist + cfg_->optim.penalty_epsilon;
+    return minObstacleDist() + cfg_->optim.penalty_epsilon;
   }
 
   /**
@@ -227,8 +227,25 @@ public:
     robot_model_ = robot_model;
     _measurement = obstacle;
   }
+
+  /**
+   * @brief Keep another minimum distance from this obstacle than \c min_obstacle_dist
+   * @param min_obstacle_dist minimum distance [m]
+   * @see TebOptimalPlanner::setObstacleGoalClearance
+   */
+  void setMinObstacleDist(double min_obstacle_dist)
+  {
+    min_obstacle_dist_ = min_obstacle_dist;
+  }
   
 protected:
+
+  double minObstacleDist() const
+  {
+    return min_obstacle_dist_ < 0 ? cfg_->obstacles.min_obstacle_dist : min_obstacle_dist_;
+  }
+
+  double min_obstacle_dist_{-1}; //!< Minimum distance from this obstacle, negative: \c min_obstacle_dist of the config
 
   const BaseRobotFootprintModel* robot_model_; //!< Store pointer to robot_model
   int obstacle_hint_{-1}; //!< Kept by the obstacle between the distance queries of this edge (its closest edge)
@@ -278,16 +295,16 @@ public:
 
     // Original "straight line" obstacle cost. The max possible value
     // before weighting is min_obstacle_dist
-    _error[0] = penaltyBoundFromBelow(dist, cfg_->obstacles.min_obstacle_dist, cfg_->optim.penalty_epsilon);
+    _error[0] = penaltyBoundFromBelow(dist, minObstacleDist(), cfg_->optim.penalty_epsilon);
 
-    if (cfg_->optim.obstacle_cost_exponent != 1.0 && cfg_->obstacles.min_obstacle_dist > 0.0)
+    if (cfg_->optim.obstacle_cost_exponent != 1.0 && minObstacleDist() > 0.0)
     {
       // Optional non-linear cost. Note the max cost (before weighting) is
       // the same as the straight line version and that all other costs are
       // below the straight line (for positive exponent), so it may be
       // necessary to increase weight_obstacle and/or the inflation_weight
       // when using larger exponents.
-      _error[0] = cfg_->obstacles.min_obstacle_dist * std::pow(_error[0] / cfg_->obstacles.min_obstacle_dist, cfg_->optim.obstacle_cost_exponent);
+      _error[0] = minObstacleDist() * std::pow(_error[0] / minObstacleDist(), cfg_->optim.obstacle_cost_exponent);
     }
 
     // Additional linear inflation cost
@@ -302,7 +319,7 @@ public:
    */
   double reach() const
   {
-    return std::max(cfg_->obstacles.min_obstacle_dist + cfg_->optim.penalty_epsilon, cfg_->obstacles.inflation_dist);
+    return std::max(minObstacleDist() + cfg_->optim.penalty_epsilon, cfg_->obstacles.inflation_dist);
   }
 
   /**
@@ -351,8 +368,25 @@ public:
     robot_model_ = robot_model;
     _measurement = obstacle;
   }
+
+  /**
+   * @brief Keep another minimum distance from this obstacle than \c min_obstacle_dist
+   * @param min_obstacle_dist minimum distance [m]
+   * @see TebOptimalPlanner::setObstacleGoalClearance
+   */
+  void setMinObstacleDist(double min_obstacle_dist)
+  {
+    min_obstacle_dist_ = min_obstacle_dist;
+  }
   
 protected:
+
+  double minObstacleDist() const
+  {
+    return min_obstacle_dist_ < 0 ? cfg_->obstacles.min_obstacle_dist : min_obstacle_dist_;
+  }
+
+  double min_obstacle_dist_{-1}; //!< Minimum distance from this obstacle, negative: \c min_obstacle_dist of the config
 
   const BaseRobotFootprintModel* robot_model_; //!< Store pointer to robot_model
   int obstacle_hint_{-1}; //!< Kept by the obstacle between the distance queries of this edge (its closest edge)
