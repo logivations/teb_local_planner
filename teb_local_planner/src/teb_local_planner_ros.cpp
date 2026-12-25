@@ -449,8 +449,8 @@ geometry_msgs::msg::TwistStamped TebLocalPlannerROS::computeVelocityCommands(con
                                                cfg_->obstacles.obstacle_goal_clearance_stand_time);
     planner_->setObstacleGoalClearance(stuck);
     if (stuck && !was_stuck)
-      RCLCPP_INFO(logger_, "Standing %.2f m in front of the goal: obstacles beside it only have to be as far away as from the goal.",
-                  goal_dist);
+      RCLCPP_INFO(logger_, "Standing %.2f m in front of the goal: obstacles %.2f m or more from the goal only have to be as far away as from it.",
+                  goal_dist, cfg_->obstacles.obstacle_goal_clearance_min);
   }
 
   // Now perform the actual planning
